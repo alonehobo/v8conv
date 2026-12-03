@@ -1,0 +1,30 @@
+{
+  "name": "v8conv",
+  "version": "1.0.0",
+  "description": "1C:Enterprise binaries (.cf .cfe .epf .erf) <-> Designer XML dump <-> 1C:EDT project, without the platform or EDT",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alonehobo/v8conv.git"
+  },
+  "homepage": "https://github.com/alonehobo/v8conv#readme",
+  "bugs": "https://github.com/alonehobo/v8conv/issues",
+  "keywords": [
+    "1c",
+    "1c-enterprise",
+    "edt",
+    "cf",
+    "epf",
+    "converter"
+  ],
+  "bin": {
+    "v8conv": "tools/v8conv.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "postinstall": "node tools/edt-xml/schemas.mjs",
+    "test": "node --test"
+  }
+}

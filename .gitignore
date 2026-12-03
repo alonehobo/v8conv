@@ -1,0 +1,4 @@
+node_modules/
+# unpacked from the .gz beside them (tools/edt-xml/schemas.mjs)
+/tools/edt-xml/schema/form-rev-ext.json
+/tools/edt-xml/schema/form-rev.json
