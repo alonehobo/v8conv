@@ -1077,6 +1077,12 @@ async function buildDirectoryWith(dir, file, opts, pools, inputFiles) {
         }
     } else {
         var o = { format: format, compactStreams: !opts.source, requirePropertyRoundtrip: opts.requirePropertyRoundtrip, templatePool: templatePool }, src = null, parent = null;
+        /* a third of a big CF's build is deflate: in worker threads beside the build (the same bytes) */
+        if (!proof && process.env.V8PACK_WORKERS !== '0') o.deflatePool = function () {
+            var pool = require('./v8-deflate-pool.js').start();
+            pools.push(pool);
+            return pool;
+        };
         if (proof) o.wsdlNamespaceLayouts = proof.wsdlNamespaceLayouts;
         o.spreadsheetObjects = proof ? proof.spreadsheetObjects : opts.spreadsheetObjects;
         o.unresolvedRoleRights = proof ? proof.unresolvedRoleRights : opts.unresolvedRoleRights;
@@ -1865,7 +1871,7 @@ async function unpackComplete(file, out, opts = {}) {
     var kinds = { '.cf': 'Configuration', '.cfe': 'ConfigurationExtension', '.epf': 'ExternalDataProcessor', '.erf': 'ExternalReport' };
     if (!Object.hasOwn(kinds, suffix)) throw new Error('Неизвестный вид бинарника.');
     if (format && !['83', '85', '854'].includes(format)) throw new Error('Неизвестный профиль выгрузки.');
-    var contextSources = resolveContextSources(opts.context, path.dirname(path.resolve(file)));
+    var contextSources = resolveContextSources(opts.context, opts.contextRoot || path.dirname(path.resolve(file)));
     /* an extension without --parent takes the first configuration of its context */
     if (parentFile === undefined && suffix === '.cfe' && !opts.prepareParent) {
         parentFile = contextSources.find(function (s) { return kindOf(s) === 'cf' || isConfigurationExport(s); });
@@ -2010,7 +2016,7 @@ async function main(argv) {
     }
     if (!['pack', 'unpack'].includes(pos[0]) || !pos[1] || !pos[2]) {
         console.error('usage: node v8-pack-cli.js pack <export dir> <file.cf|.cfe|.epf|.erf> [--root=<Name.xml>] [--format=83|85|854] [--source=<binary>] [--parent=<file.cf|export dir>] [--context=<export dir|file.cf|file.cfe>[;…]|auto] [--context-root=<dir auto searches from>] [--version-proof=<json>] [--notes=<file>] [--require-property-roundtrip] [--require-complete]');
-        console.error('       node v8-pack-cli.js unpack <file.cf|.cfe|.epf|.erf> <new export dir> [--format=83|85|854] [--parent=<file.cf|export dir>] [--context=<export dir|file.cf|file.cfe>[;…]|auto] [--like=designer] [--version-proof=<json>]');
+        console.error('       node v8-pack-cli.js unpack <file.cf|.cfe|.epf|.erf> <new export dir> [--format=83|85|854] [--parent=<file.cf|export dir>] [--context=<export dir|file.cf|file.cfe>[;…]|auto] [--context-root=<dir auto searches from>] [--like=designer] [--version-proof=<json>]');
         process.exitCode = 2;
         return;
     }
@@ -2018,7 +2024,7 @@ async function main(argv) {
     var t0 = Date.now();
     try {
         if (pos[0] === 'unpack') {
-            console.log('files ' + await unpackComplete(pos[1], pos[2], { format: opt('format'), parent: opt('parent'), versionProof: opt('version-proof'), platformLanguage: opt('platform-language'), context: opt('context'), like: opt('like') }));
+            console.log('files ' + await unpackComplete(pos[1], pos[2], { format: opt('format'), parent: opt('parent'), versionProof: opt('version-proof'), platformLanguage: opt('platform-language'), context: opt('context'), contextRoot: opt('context-root'), like: opt('like') }));
             return;
         }
         var res = await packDir(pos[1], pos[2], { root: opt('root'), format: opt('format'), source: opt('source'), parent: opt('parent'), like: opt('like'), context: opt('context'), contextRoot: opt('context-root'),

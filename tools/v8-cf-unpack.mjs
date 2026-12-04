@@ -207,7 +207,14 @@ function threaded(options, count) {
     });
 }
 
+export function requireEmptyExport(out) {
+    if (out && fs.existsSync(out) && fs.readdirSync(out).length) {
+        throw new Error('Каталог выгрузки не пуст: ' + out);
+    }
+}
+
 export function exportConfiguration(file, { format: fmt, out, workers, platformLanguage, recordHashes = false, normalize = false } = {}) {
+    requireEmptyExport(out);
     /* Small files finish before workers start. Allow 4 GB for each worker. */
     const auto = fs.statSync(file).size < 32 * 1024 * 1024 ? 1
         : Math.max(1, Math.min(4, os.availableParallelism() - 1, Math.floor(os.freemem() / (4 * 1024 ** 3))));

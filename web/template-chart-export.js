@@ -9,6 +9,8 @@ function create(chart,h,preserveSettings,compatibility,v854) {
     var A=h.atom,zero=A('00000000-0000-0000-0000-000000000000');
     function kids(n,k){return n?n.kids.filter(function(c){return c.name===k;}):[];}
     function child(n,k){return kids(n,k)[0];}
+    /* A palette is one core:Array of v8:Value colors; earlier exports repeated the element per color. */
+    function paletteColors(n,k){var out=[];kids(n,k).forEach(function(c){var v=c.kids.filter(function(x){return x.name==='Value';});if(v.length)out.push.apply(out,v);else out.push(c);});return out;}
     function attrs(n){return n?Object.fromEntries(n.attrs):{};}
     function raw(n,k,def){var c=child(n,k);return c?c.text:def;}
     function number(n,k,def){var v=Number(raw(n,k,def==null?0:def));if(!isFinite(v))throw new Error('Диаграмма: некорректное '+k);return v;}
@@ -109,7 +111,7 @@ function create(chart,h,preserveSettings,compatibility,v854) {
         return [0,items.length].concat(items.map(function(r){return reference(r,band);}));
     }
     function palette(n, defaultKind) {
-        var colors = kids(n, 'customPalette');
+        var colors = paletteColors(n, 'customPalette');
         return [0].concat(fields(n, 'ChartColorPaletteDescription', 'colorPalette gradientPaletteStartColor gradientPaletteEndColor gradientPaletteMaxColors',
             preserveSettings ? { colorPalette: defaultKind || 'Auto' } : null), [colors.length], colors.map(function (c) { return h.color(c.text); }));
     }
@@ -272,7 +274,7 @@ function create(chart,h,preserveSettings,compatibility,v854) {
     if(sDesign)seriesNodes.concat([extra]).forEach(function(s){a.push(fields(s,'SeriesProperties','showGraphicalRepresentationOfDataInChartLegend showGraphicalRepresentationOfDataOnChart'));});
     a.push.apply(a,fields(chart,'Chart','seriesOrderInLegend valuesAxis pointsAxis pointsAxisValuesSource pointsAxisSeries bubbleSizeValueSource bubbleSizeCommonSeries bubbleSizing defaultBubbleSize minBubbleSize maxBubbleSize bubbleChartNegativeValuesShowMode pointsConnection pointsScale valuesScale seriesScale barChartPointsOrder gradientPaletteMaxColors gradientPaletteStartColor gradientPaletteEndColor',
         preserveSettings?{bubbleSizeValueSource:'NextSeries',bubbleSizeCommonSeries:-2,bubbleSizing:'IncreaseArea'}:null));
-    var custom=kids(chart,'customPalette');a.push(custom.length);custom.forEach(function(c){a.push(h.color(c.text));});
+    var custom=paletteColors(chart,'customPalette');a.push(custom.length);custom.forEach(function(c){a.push(h.color(c.text));});
     if(pDesign)points.forEach(function(p){a.push([read(p,'PointProperties','color')]);});
     if(sDesign)seriesNodes.concat([extra]).forEach(function(s){a.push(fields(s,'SeriesProperties','color marker addType visualType valuesAxisUsage stackGroup valueLabelFormat percentLabelFormat dataTableLabelFormat valuesEditMode'));});
     if (classicPalette) {

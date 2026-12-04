@@ -446,6 +446,9 @@ function writeSheet(doc, options, xml, rowRanges, base, chartIds) {
             else if(name==='columnSizeChange') value=choice(value,{Normal:0,Change:0,QuickChange:1},name);
             else if(name==='pictureSizeMode') value=pictureSize(value);
             else if(name==='textPosition') value=choice(value,{Left:0,Right:1,Top:2,Bottom:3,OnTop:4,Auto:5},name);
+            // 8.5.1: the codes as ibcmd 8.5.4 writes them for each name
+            else if(name==='showEditMode') value=choice(value,{Auto:0,AsInputField:1,Regular:2},name);
+            else if(name==='highlightMode') value=choice(value,{Auto:0,Cell:1,Row:2,DontHighlight:3},name);
             else if(name==='pattern') value=/^Pattern\d+$/.test(value)?Number(value.slice(7)):value==='Solid'?0:value==='WithoutPattern'?-1:Number(value);
             else if(name==='textOrientation') value=Number(value);
             else if(name==='valueType') value=tableIndex(types,valueType(k));

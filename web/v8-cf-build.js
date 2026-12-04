@@ -883,7 +883,8 @@ function writeCharacteristics(ctx, rec, el, notes, where) {
         return;
     }
     var codes = (R().bag || {}).codes || {};
-    function source(name) { return ctx.ids[name] || (UUID.test(name) ? name : null); }
+    /* from="": no source object, the null id; its fields come as raw ids or codes (acs, ibcmd 8.5.4) */
+    function source(name) { return name === '' ? NIL : ctx.ids[name] || (UUID.test(name) ? name : null); }
     function field(el, tag, owner) {
         var name = text(el, tag);
         if (/^(?:-\d+|0)$/.test(name)) return ['1', [name], '0'];
@@ -904,7 +905,7 @@ function writeCharacteristics(ctx, rec, el, notes, where) {
     for (var i = 0; i < rows.length; i++) {
         var types = kid(rows[i], 'CharacteristicTypes'), values = kid(rows[i], 'CharacteristicValues');
         var typesName = types && types.attrs.from, valuesName = values && values.attrs.from;
-        var typesId = typesName && source(typesName), valuesId = valuesName && source(valuesName);
+        var typesId = typesName != null && source(typesName), valuesId = valuesName != null && source(valuesName);
         if (!typesId || !valuesId) { notes.push(where + ': не распознан источник Characteristics'); return; }
         var record = ['4', ['1', typesId], ['1', valuesId],
             field(values, 'ObjectField', valuesName), field(values, 'TypeField', valuesName), field(values, 'ValueField', valuesName),
@@ -4382,9 +4383,9 @@ function rightsStream(ctx, xml, notes, where, adoptedRole) {
         var mask = defaultNew && !part && rights.some(function (r) { return text(r, 'value') === 'false'; }) ? '0'
             : /^Subsystem(\.Subsystem)*$/.test(kind) ? (rights.some(function (r) { return text(r, 'value') === 'false'; }) ? '3' : '0')
             : part && defaultAttributes && rights.some(function (r) { return text(r, 'value') === 'false'; }) ? '1' : '3';
-        var explicitWindowModes = !adoptedConfigurationRights && !ownedConfigurationRights && kind === 'Configuration' && !defaultNew && rights.some(function (r) {
-            return /^MainWindowMode\w+$/.test(text(r, 'name'));
-        });
+        /* the export reads an unset main window mode or analytics client of the configuration as true whatever the mask:
+         * a restrictive role that leaves them out of its XML denies them (acs.cf, 8.5.4: ExternalConnection and the analytics only) */
+        var explicitWindowModes = !adoptedConfigurationRights && !ownedConfigurationRights && kind === 'Configuration' && !defaultNew && rights.length > 0;
         if (explicitWindowModes) mask = '0';
         // Version 8 stores a restriction on fields without a condition.
         if (legacy && rights.some(function (right) {
@@ -5251,9 +5252,14 @@ function buildConfiguration(files, opts) {
      * whole configuration (136 thousand files of KA) are not held at once */
     if (opts.compactStreams && !opts.versionSource && req) {
         var deflate = configurationDeflater(ext);
+        /* a CF's own streams go to the threads of opts.deflatePool (web/v8-deflate-pool.js), pack() takes them by ticket */
+        var deflatePool = !ext && !deflateCfStream && opts.deflatePool ? opts.deflatePool() : null;
         streams.push = function (s) {
             if (s.packed || s.staged) return Array.prototype.push.call(this, s);
             var bytes = s.bytes || streamBytes(s.text);
+            if (deflatePool && !s.templatePacked) {
+                return Array.prototype.push.call(this, { name: s.name, deflating: deflatePool, ticket: deflatePool.submit(bytes) });
+            }
             var packed = deflateCfStream ? deflateCfStream(s.name, bytes, s.templatePacked) : s.templatePacked || deflate(bytes);
             return Array.prototype.push.call(this, { name: s.name, packed: packed });
         };
@@ -6152,6 +6158,12 @@ function indexedCfVersions(source, streams, profile) {
 }
 
 async function pack(ctx, rootId, streams, notes, opts, deflateCfStream) {
+    streams.forEach(function (s) {
+        if (!s.deflating) return;
+        s.packed = s.deflating.take(s.ticket);
+        delete s.deflating;
+        delete s.ticket;
+    });
     if (opts.checkNotes) opts.checkNotes(notes);
     var versionSource = opts.versionSource;
     if (opts.retainIndexedVersions && (ctx.ext || versionSource || notes.length)) {

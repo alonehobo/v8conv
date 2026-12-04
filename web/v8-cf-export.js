@@ -398,6 +398,8 @@ function fixFormatRules(R) {
         (R.memberTags['ChartOfAccounts/TabularSection'] ||= {})['888744e1-b616-11d4-9436-004095e12fc7'] = 'Attribute';
     }
     if (R.memberTags?.Task) R.memberTags.Task['3daea016-69b7-4ed4-9453-127911372fe6'] = 'Template';
+    // An accounting register's templates: the same group as the other registers' (acs: GeneralJournal.HelpInfo, 8.5.4).
+    if (R.memberTags?.AccountingRegister) R.memberTags.AccountingRegister['3daea016-69b7-4ed4-9453-127911372fe6'] = 'Template';
     if (R.bag && R.bag.codes) R.bag.codes['ChartOfAccounts/TabularSection'] = { '{-16}': 'LineNumber' };
     var multiLine = R.bag && R.bag.props && R.bag.props['2bbba66b-fabf-4863-8ba3-54b3c64c896e'];
     if (multiLine) multiLine.map['{"B",1}'] = '<xr:MultiLine>true</xr:MultiLine>';
@@ -2269,9 +2271,12 @@ function characteristicField(ctx, cell, ownerFull) {
     if (cell === undefined) return '-1';
     var r = Array.isArray(cell) ? cell[1] : null;
     if (!Array.isArray(r)) return null;
-    if (r.length === 2 && typeof r[1] === 'string' && UUID.test(r[1])) return ctx.names[r[1]] || (UUID.test(ownerFull) ? '0:' + r[1] : null);
+    if (r.length === 2 && typeof r[1] === 'string' && UUID.test(r[1])) {
+        if (ownerFull === '') return '0:' + r[1];
+        return ctx.names[r[1]] || (UUID.test(ownerFull) ? '0:' + r[1] : null);
+    }
     if (r[0] === '-1' || r[0] === '0') return r[0];
-    if (UUID.test(ownerFull) && /^-\d+$/.test(r[0])) return r[0];
+    if ((ownerFull === '' || UUID.test(ownerFull)) && /^-\d+$/.test(r[0])) return r[0];
     var codes = ((rules().bag || {}).codes || {})[kindOfName(ownerFull).replace(/\./g, '/')] || {}, n = codes[S(r)];
     /* a tabular section whose line number has a code of its own: -2 is its object's reference (ERP 8.5: three charts' additional attributes) */
     if (!n && r[0] === '-2' && /\.TabularSection\.[^.]+$/.test(ownerFull) && Object.keys(codes).some(function (c) { return codes[c] === 'LineNumber' && c !== '{-2}'; })) n = 'Ref';
@@ -2296,8 +2301,13 @@ function characteristicsXml(rec, ctx) {
     var out = ['<Characteristics>'];
     for (var i = 1; i < node.length; i++) {
         /* objects outside the extension (not adopted) by their ids, their fields as 0:id and codes (конфигурация В's конфигурация В) */
-        var c = node[i][2], types = ctx.names[c[1][1]] || (UUID.test(c[1][1]) ? c[1][1] : null), vals = ctx.names[c[2][1]] || (UUID.test(c[2][1]) ? c[2][1] : null);
-        if (!types || !vals) return null;
+        var c = node[i][2], source = function (id) {
+            /* no source object (the null id): from="" and the fields by their raw ids (acs: three catalogs' additional attributes, ibcmd 8.5.4) */
+            if (id === NIL) return '';
+            return ctx.names[id] || (UUID.test(id) ? id : null);
+        };
+        var types = source(c[1][1]), vals = source(c[2][1]);
+        if (types === null || vals === null) return null;
         var f = function (name, k, owner) {
             var step = c[k] && c[k][1];
             // The catalog table's -2 data path is serialized as a code.

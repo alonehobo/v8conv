@@ -27,7 +27,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { DOMParser } from './pure-xml-dom.mjs';
 import { inflateRaw } from './v8-container.mjs';
-import { unpack as unpackConfigurationFile } from './v8-cf-unpack.mjs';
+import { unpack as unpackConfigurationFile, requireEmptyExport, exportConfiguration } from './v8-cf-unpack.mjs';
 
 const require = createRequire(import.meta.url);
 globalThis.window = globalThis;
@@ -82,6 +82,7 @@ async function prepareParent(file, format, { checkLayout, formNames } = {}) {
 }
 
 export async function unpackFile(file, out, opts = {}) {
+    requireEmptyExport(out);
     const kind = kindOf(file);
     const parentExport = opts.parent && fs.statSync(opts.parent).isDirectory();
     if (opts.requireComplete || opts.ibcmdProjection || parentExport || ((kind === 'epf' || kind === 'erf') && opts.versionProof !== undefined)) {
@@ -98,6 +99,12 @@ export async function unpackFile(file, out, opts = {}) {
         return { files: writeTree(out, res.files), notes: res.notes };
     }
     if (kind !== 'cf' && kind !== 'cfe') throw new Error('Неизвестный вид файла: ' + file);
+    /* without a parent or a version proof the objects go to worker threads with asynchronous writes: the same bytes,
+     * УТ 11.6 in 40 s instead of 147 s (one thread spends 40 % of its time in writeFileSync and mkdirSync) */
+    if (!opts.parent && !proof) {
+        const res = await exportConfiguration(file, { format: opts.format, out, platformLanguage: opts.platformLanguage });
+        return { files: res.written, notes: res.notes };
+    }
     let written = 0;
     const res = await unpackConfigurationFile(file, opts.format, {
         ...proof?.options,
@@ -118,6 +125,29 @@ export async function packDir(dir, file, opts = {}) {
     const verifyParent = opts.parent && !fs.statSync(opts.parent).isDirectory()
         ? (format) => prepareParent(opts.parent, format, { checkLayout: opts.requireComplete }) : undefined;
     return require('../web/v8-pack-cli.js').packDir(dir, file, { ...opts, prepareParent: verifyParent });
+}
+
+// Resolve existing ancestors too: an export or report may not exist yet.
+function canonical(file) {
+    const absolute = path.resolve(file);
+    if (fs.lstatSync(absolute, { throwIfNoEntry: false })) return fs.realpathSync.native(absolute);
+    const parent = path.dirname(absolute);
+    if (parent === absolute) throw new Error('Path root is unavailable: ' + absolute);
+    return path.join(canonical(parent), path.basename(absolute));
+}
+
+function validateNotes(file, protectedPaths) {
+    const report = canonical(file);
+    const reportStat = fs.statSync(report, { bigint: true, throwIfNoEntry: false });
+    for (const candidate of protectedPaths.filter(Boolean)) {
+        const protectedPath = canonical(candidate);
+        const relative = path.relative(protectedPath, report);
+        const existing = fs.statSync(protectedPath, { bigint: true, throwIfNoEntry: false });
+        const sameFile = reportStat && existing && reportStat.dev === existing.dev && reportStat.ino === existing.ino;
+        if (sameFile || !relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))) {
+            throw new Error('--notes должен указывать на отдельный файл вне входных и выходных путей: ' + file);
+        }
+    }
 }
 
 if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
@@ -143,7 +173,13 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process
     const options = { format: opt('format'), parent: opt('parent'), like: opt('like'), versionProof: opt('version-proof'), platformLanguage: opt('platform-language'),
         requireComplete: Boolean(hashOnly) || args.includes('--require-complete'), requirePropertyRoundtrip: args.includes('--require-property-roundtrip'),
         ibcmdProjection: args.includes('--ibcmd-projection') };
+    let notesFile;
     try {
+        if (opt('notes')) {
+            validateNotes(opt('notes'), [from, to, hashOnly, recordHashes, options.versionProof, options.parent, opt('source'),
+                ...(opt('context') || '').split(';')]);
+            notesFile = opt('notes');
+        }
         const hashesFile = hashOnly || recordHashes;
         const hashes = hashesFile ? new Map() : null;
         if (hashes) {
@@ -173,13 +209,13 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process
         if (hashes) fs.writeFileSync(hashesFile, JSON.stringify({ files: Object.fromEntries(hashes) }) + '\n', { flag: 'wx' });
         console.log(cmd === 'unpack' ? `files ${res.files}` : `bytes ${res.bytes} format ${res.format}`, `notes ${res.notes.length}`, `${((Date.now() - t0) / 1000).toFixed(1)} s`);
         const warnings = (res.queryWarnings ?? []).map(message => 'Предупреждение: ' + message);
-        if (opt('notes')) fs.writeFileSync(opt('notes'), res.notes.concat(warnings).map((n) => n + '\n').join(''));
+        if (notesFile) fs.writeFileSync(notesFile, res.notes.concat(warnings).map((n) => n + '\n').join(''));
         for (const message of warnings) console.log(message);
         for (const n of res.notes.slice(0, 40)) console.log('  ' + n);
         if (res.notes.length > 40) console.log(`  … ещё ${res.notes.length - 40}`);
     } catch (e) {
         console.error(typeof e?.code === 'string' && /^OWN_(?:PACK|UNPACK)_/.test(e.code) ? e.code + ': ' + e.message : e && e.stack || e);
-        if (opt('notes') && Array.isArray(e?.notes)) fs.writeFileSync(opt('notes'), e.notes.join('\n') + '\n');
+        if (notesFile && Array.isArray(e?.notes)) fs.writeFileSync(notesFile, e.notes.join('\n') + '\n');
         process.exit(1);
     }
 }

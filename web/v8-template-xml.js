@@ -1111,6 +1111,9 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
             else if (name === 'columnSizeChange') v = ['Normal', 'QuickChange'][N(v)] || v;
             else if (name === 'pictureSizeMode') v = PICTURE_SIZE[N(v)];
             else if (name === 'textPosition') v = ['Left', 'Right', 'Top', 'Bottom', 'OnTop', 'Auto'][N(v)] || v;
+            /* 8.5.1: the names ibcmd 8.5.4 writes for each code */
+            else if (name === 'showEditMode') v = ['Auto', 'AsInputField', 'Regular'][N(v)] || v;
+            else if (name === 'highlightMode') v = ['Auto', 'Cell', 'Row', 'DontHighlight'][N(v)] || v;
             else if (name === 'pattern') v = N(v) === 0 ? 'Solid' : N(v) < 0 || N(v) === 255 ? 'WithoutPattern' : 'Pattern' + v;
             else if (name === 'format' || name === 'editFormat' || name === 'mask' || name === 'valueType' || name === 'controlType') { put(name, { table: name, index: N(v) }); return; }
             put(name, v);

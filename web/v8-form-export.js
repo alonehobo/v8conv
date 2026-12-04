@@ -15,6 +15,13 @@
 var RULES = (root.V8FormRules || (typeof require === 'function' ? require('./v8-form-rules.js') : { rules: {} })).rules;
 var NAMES = root.V8FormNames || (typeof require === 'function' ? require('./v8-form-names.js') : { commands: {}, events: {} });
 var VERSIONS = root.V8FormVersions || (typeof require === 'function' ? require('./v8-form-versions.js') : {});
+/* Corrections of the learned maps where the corpus could not tell cells apart (every value the default):
+ * table 73 keeps the server-unavailable behaviour in its own cell 92, not in the trailing 116 (ibcmd 8.5.4 XDTO oracle:
+ * MakeDisable 1, DontChangeBehavior 2). The builder reads the same maps in reverse. */
+(function () {
+    var t = VERSIONS['143c00f7 73'];
+    if (t && t.map[92] === 116) { t.map = t.map.slice(); t.map[92] = 92; }
+})();
 var QUERY_BUILDER = root.BslQueryBuilderCore || (typeof require === 'function' ? require('./query-builder-core.js') : null);
 /* Input field blocks 32 and 36 use the same cells through the keyboard
  * return-key text (61). Version 36 adds four fields at the end. */
@@ -2229,6 +2236,9 @@ var EXTRA_RULES = {
     SpreadSheetDocumentField: { Protection: { at: [39, 10], base: '0', values: { '1': 'true' } },
         CellActionsButtonViewMode: { v85: true, raw: true, rawVersion: '48', at: [39, 32], base: '0',
             values: { '0': 'Auto', '1': 'DontShow', '2': 'ShowOnHover' } },
+        /* the multiple selection panel: the last cell 33 of the block 39 (ibcmd 8.5.4 oracle: DontShow 1, ShowOnMultipleSelection 2, ShowAlways 3) */
+        SpreadsheetDocumentMultipleSelectionPanelViewMode: { v85: true, raw: true, rawVersion: '48', at: [39, 33], base: '0',
+            values: { '0': 'Auto', '1': 'DontShow', '2': 'ShowOnMultipleSelection', '3': 'ShowAlways' } },
         AutoMaxWidth: { at: [39, 20], base: '1', values: { '0': 'false', '1': 'true' } }, MaxWidth: { at: [39, 21], base: '0' },
         AutoMaxHeight: { at: [39, 23], base: '1', values: { '0': 'false', '1': 'true' } }, MaxHeight: { at: [39, 24], base: '0' },
         EnableStartDrag: { at: [39, 16], base: '1', values: { '0': 'false' } }, EnableDrag: { at: [39, 17], base: '1', values: { '0': 'false' } }, Width: { at: [39, 1], base: '50' }, Height: { at: [39, 2], base: '10' }, HorizontalStretch: { at: [39, 3], base: '1', values: { '0': 'false' } }, VerticalStretch: { at: [39, 4], base: '1', values: { '0': 'false' } },
@@ -2282,9 +2292,14 @@ var EXTRA_RULES = {
         MarkRequiredComplete: { v85: true, raw: true, rawVersion: '73', at: [106], base: '2', values: { '0': 'false', '1': 'true' } },
         MobileDeviceTableType: { v85: true, raw: true, rawVersion: '73', at: [107], base: '0', values: { '1': 'List', '2': 'Cards' } },
         HierarchyPanelLocation: { v85: true, raw: true, rawVersion: '73', at: [95], base: '0', values: { '1': 'None' } },
+        /* saving the colours set by the user: cell 96 (ibcmd 8.5.4 oracle: ForUser 1, ByKeyForUser 2, DontUse 3) */
+        SaveColors: { v85: true, raw: true, rawVersion: '73', at: [96], base: '0', values: { '0': 'Auto', '1': 'ForUser', '2': 'ByKeyForUser', '3': 'DontUse' } },
         CurrentRowUse: { raw: true, at: [88], base: '0', values: { '1': 'Choice', '2': 'SelectionPresentation', '3': 'SelectionPresentationAndChoice' } },
         AutoMaxCardHeight: { v85: true, raw: true, rawVersion: '73', at: [109], base: '1', values: { '0': 'false', '1': 'true' } },
         MaxCardHeight: { v85: true, raw: true, rawVersion: '73', at: [110], base: '0', numeric: true },
+        /* the cards squeezed vertically: cell 111 (ibcmd 8.5.4 XDTO oracle: MoveItemsToSwipeablePages 1, HideItems 2) */
+        CardBehaviorOnVerticalCompression: { v85: true, raw: true, rawVersion: '73', at: [111], base: '0',
+            values: { '1': 'MoveItemsToSwipeablePages', '2': 'HideItems' } },
         CellHyperlinksRepresentation: { v85: true, raw: true, rawVersion: '73', at: [114], base: '0',
             values: { '0': 'Auto', '1': 'AutoForSingle', '2': 'ForAll', '3': 'DontShow' } },
         InitialRowActivation: { v85: true, raw: true, multi: [[99]], base: '0', skip: ['undefined'], values: { '0': 'Auto', '1': 'Activate', '2': 'NoActivate' } },
@@ -2903,7 +2918,9 @@ Object.assign(EXTRA_RULES.GeographicalSchemaField, {
 });
 EXTRA_RULES.ChartField.MaxHeight = { at: [39, 10], base: '0', numeric: true };
 /* the title location of fields the rules lack it for: record cell 7, as in the other fields */
-['PictureField', 'TextDocumentField', 'HTMLDocumentField', 'PDFDocumentField', 'RepresentableDocumentField', 'ProgressBarField', 'SpreadSheetDocumentField', 'ChartField', 'GraphicalSchemaField', 'GeographicalSchemaField', 'GanttChartField', 'FormattedDocumentField', 'CalendarField'].forEach(function (t) {
+['PictureField', 'TextDocumentField', 'HTMLDocumentField', 'PDFDocumentField', 'RepresentableDocumentField', 'ProgressBarField', 'SpreadSheetDocumentField', 'ChartField', 'GraphicalSchemaField', 'GeographicalSchemaField', 'GanttChartField', 'FormattedDocumentField', 'CalendarField',
+    /* the rare fields the corpus has no rules for: the same head (ibcmd 8.5.4 XDTO oracle) */
+    'PeriodField', 'DendrogramField', 'PlannerField', 'TrackBarField'].forEach(function (t) {
     /* the properties every field keeps in the same cells (the head of the record), taken from the input field's rules */
     var generic = {};
     var ir = RULES.InputField || {};
@@ -2911,12 +2928,51 @@ EXTRA_RULES.ChartField.MaxHeight = { at: [39, 10], base: '0', numeric: true };
     EXTRA_RULES[t] = Object.assign(generic, t === 'PictureField' ? PICTURE_FIELD_RULES : {}, { TitleLocation: { at: [7], base: '1', values: { '0': 'None', '2': 'Left', '3': 'Top', '4': 'Right', '5': 'Bottom' } } }, EXTRA_RULES[t] || {});
 });
 EXTRA_RULES.GeographicalSchemaField.ReadOnly = { at: [14], base: '0', values: { '0': 'false', '1': 'true' } };
+/* properties no form of the corpus sets, their cells from the ibcmd 8.5.4 XDTO oracle (tools/v8-form-xdto-oracle.mjs):
+ * a field's minimal width follows its maximal one in the block 39, the output switch is 1 Enable, 2 Disable */
+(function () {
+    var num = function (i) { return { at: [39, i], base: '0', numeric: true }; };
+    var output = function (i) { return { at: [39, i], base: '0', values: { '1': 'Enable', '2': 'Disable' } }; };
+    /* inBlock: the builder fills the default only where the block holds the cell (older blocks are shorter) */
+    var add = function (tag, rules) {
+        Object.keys(rules).forEach(function (n) { if (rules[n].at.length > 1) rules[n].inBlock = true; });
+        EXTRA_RULES[tag] = Object.assign(EXTRA_RULES[tag] || {}, rules);
+    };
+    add('PictureField', { MinWidth: num(19), ImageScale: { at: [39, 23], base: '100', numeric: true } });
+    add('TextDocumentField', { MinWidth: num(12) });
+    add('SpreadSheetDocumentField', { MinWidth: num(22), BlackAndWhiteView: { at: [39, 9], base: '0', values: { '1': 'true' } } });
+    add('ChartField', { MinWidth: num(8) });
+    add('HTMLDocumentField', { MinWidth: num(8) });
+    add('GraphicalSchemaField', { MinWidth: num(9) });
+    add('GeographicalSchemaField', { MinWidth: num(10), Output: output(5) });
+    add('FormattedDocumentField', { Output: output(5) });
+    add('ProgressBarField', { MinWidth: num(13), Orientation: { at: [39, 7], base: '0', values: { '1': 'Vertical', '2': 'HorizontalIfPossible' } } });
+    add('GanttChartField', { MinWidth: num(8), MaxHeight: num(10),
+        TableLocation: { at: [39, 11], base: '0', values: { '1': 'Left', '2': 'Right', '3': 'None' } },
+        ShowHorizontalLinesFlag: { at: [39, 14], base: '2', values: { '0': 'false', '1': 'true' } },
+        ShowVerticalLinesFlag: { at: [39, 15], base: '2', values: { '0': 'false', '1': 'true' } } });
+    add('PDFDocumentField', { Output: output(4), AutoMaxWidth: { at: [39, 6], base: '1', values: { '0': 'false' } }, MaxWidth: num(7), MinWidth: num(8),
+        AutoMaxHeight: { at: [39, 9], base: '1', values: { '0': 'false' } }, MaxHeight: num(10) });
+    add('Page', { ChildItemsTitleLocation: { at: [20, 22], base: '0', values: { '1': 'Left', '2': 'LeftIfPossible', '3': 'Top' } } });
+    add('TrackBarField', { Orientation: { at: [39, 8], base: '0', values: { '1': 'Vertical', '2': 'HorizontalIfPossible' } } });
+    add('PlannerField', { WrappedTimeScaleHeaderHyperlink: { at: [39, 10], base: '0', values: { '1': 'true' } } });
+    add('PeriodField', { AutoMaxWidth: { at: [39, 9], base: '1', values: { '0': 'false' } }, MaxWidth: num(10), MinWidth: num(11),
+        AutoMaxHeight: { at: [39, 12], base: '1', values: { '0': 'false' } }, MaxHeight: num(13) });
+    add('DendrogramField', { MinWidth: num(8), MaxHeight: num(10) });
+    EXTRA_VALUES.Button.PictureLocation['4'] = 'Bottom';
+})();
 Object.values(CLASS8['77ffcc29']).forEach(function (tag) {
     EXTRA_RULES[tag] = Object.assign({
         EditMode: RULES.InputField.EditMode,
         OnMainServerUnavalableBehavior: RULES.InputField.OnMainServerUnavalableBehavior,
         AutoEditMode: AUTO_EDIT_85
     }, EXTRA_RULES[tag]);
+    /* every 8.5 field keeps these in the same record cells: 57, 69 and 70 (ibcmd 8.5.4 XDTO oracle, 17 kinds of fields) */
+    var fieldProps = PROPS && PROPS.kinds[tag] ? PROPS.kinds[tag].props : {};
+    if (fieldProps.MarkRequiredComplete && !EXTRA_RULES[tag].MarkRequiredComplete) EXTRA_RULES[tag].MarkRequiredComplete = MARK_REQUIRED_COMPLETE_85;
+    ['CellHyperlinkRepresentation', 'CellHyperlinkDisplayVariant'].forEach(function (n) {
+        if (fieldProps[n] && !EXTRA_RULES[tag][n]) EXTRA_RULES[tag][n] = CELL_HYPERLINK_85[n];
+    });
     if (PROPS && PROPS.kinds[tag] && PROPS.kinds[tag].props.WidthInCard) EXTRA_RULES[tag].WidthInCard = WIDTH_IN_CARD_85;
     if (PROPS && PROPS.kinds[tag] && PROPS.kinds[tag].props.AutoWidthInTable) EXTRA_RULES[tag].AutoWidthInTable = AUTO_WIDTH_IN_TABLE_85;
     if (PROPS && PROPS.kinds[tag] && PROPS.kinds[tag].props.AppearanceInCard) EXTRA_RULES[tag].AppearanceInCard = EXTRA_RULES.InputField.AppearanceInCard;
@@ -4069,6 +4125,24 @@ function element(ctx, w, cls, rec) {
             done.__list = true;
         }
     }
+    /* a table that is no list writes each list property its block holds, a default too (ibcmd 8.5.4 XDTO oracle) */
+    if (tag === 'Table' && !done.__list && k.ext) {
+        var le = k.ext, lb = function (n) { return le[n][1] === '1' ? 'true' : 'false'; };
+        var ownList = {
+            AutoRefresh: [5, function () { return lb(5); }],
+            AutoRefreshPeriod: [6, function () { return /^\d+$/.test(String(le[6][1])) ? String(le[6][1]) : null; }],
+            ChoiceFoldersAndItems: [8, function () { return { '0': 'Items', '1': 'Folders', '2': 'FoldersAndItems' }[le[8][2]] || null; }],
+            RestoreCurrentRow: [9, function () { return lb(9); }],
+            ShowRoot: [11, function () { return lb(11); }],
+            AllowRootChoice: [12, function () { return lb(12); }],
+            UpdateOnDataChange: [14, function () { return { '0': 'Auto', '1': 'DontUpdate' }[le[14][2]] || null; }],
+            AllowGettingCurrentRowURL: [20, function () { return lb(20); }]
+        };
+        Object.keys(ownList).forEach(function (n) {
+            var code = ownList[n][0], value = ownList[n][1];
+            if (Array.isArray(le[code])) done[n] = function () { var v = value(); if (v !== null) w.leaf(n, v); };
+        });
+    }
     /* the limits of an input field: typed values in cells 16 and 17 of the block 39 ({"U"} = not set) */
     if (tag === 'InputField' && Array.isArray(k.c[39])) ['MinValue', 'MaxValue'].forEach(function (pn, pi) {
         var tv = k.c[39][16 + pi];
@@ -4090,7 +4164,7 @@ function element(ctx, w, cls, rec) {
             k.c[0] === '33' && at(k.c, [39, 0]) === '9';
         if (legacySheet && at(k.c, [39, 11]) === '0') w.leaf('SelectionShowMode', 'WhenActive');
         else if (c[39][30] === '2') w.leaf('SelectionShowMode', 'DontShow');
-        else if ((c[39][0] === '15' || (c[39][0] === '13' && c[39].length > 31) || (c[39][0] === '12' && c[39][11] === '0')) && (c[39][30] === '0' || c[39][30] === '3')) w.leaf('SelectionShowMode', c[39][30] === '0' ? 'WhenActive' : 'WhenMultipleCellsSelected');
+        else if ((c[39][0] === '15' || (c[39][0] === '13' && c[39].length > 31) || (c[39][0] === '12' && c[39][11] === '0')) && (c[39][30] === '0' || c[39][30] === '3' || c[39][30] === '4')) w.leaf('SelectionShowMode', { 0: 'WhenActive', 3: 'WhenMultipleCellsSelected', 4: 'WhenMultipleCellsSelectedWhenActive' }[c[39][30]]);
         /* the selection of drawings is cell 31 of a block of version 13 or 15: 2 = Auto by default, 0 Show, 1 DontShow
          * (ibcmd 8.3.27 of ВитринаЭлементов's field with each value; its export writes it after SelectionShowMode) */
         if ((c[39][0] === '13' || c[39][0] === '15') && c[39].length > 31 && (c[39][31] === '0' || c[39][31] === '1')) w.leaf('DrawingSelectionShowMode', c[39][31] === '0' ? 'Show' : 'DontShow');
@@ -6596,7 +6670,18 @@ function chartSettingsXml(stream, w, gantt, as) {
                 if (b[1] !== '14') typed('colorPalette', 'PaletteKind', b[1]);
                 if (chartColorText(b[2]) !== 'auto') typed('gradientPaletteStartColor', 'Color', b[2]);
                 if (chartColorText(b[3]) !== 'auto') typed('gradientPaletteEndColor', 'Color', b[3]);
-                b.slice(6).forEach(function (color) { typed('customPalette', 'Color', color); });
+                /* The palette is one core:Array: its colors are v8:Value items of type v8ui:Color. */
+                if (b.length > 6) {
+                    w.open(tag('customPalette'));
+                    b.slice(6).forEach(function (color) {
+                        var ct = chartColorText(color);
+                        if (!ct) ok = false;
+                        if (localWindowsColors && ct && ct.indexOf('win:') === 0)
+                            w.leaf('v8:Value', 'd5p1:' + ct.slice(4), ' xsi:type="v8ui:Color" xmlns:d5p1="http://v8.1c.ru/8.1/data/ui/colors/windows"');
+                        else w.leaf('v8:Value', ct || '', ' xsi:type="v8ui:Color"');
+                    });
+                    w.close(tag('customPalette'));
+                }
                 if (b[4] !== '0') typed('gradientPaletteMaxColors', 'EInt', b[4]);
                 w.close(tag(e[0]));
                 if (!bands) mainWritten = true;

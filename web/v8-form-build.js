@@ -101,6 +101,8 @@ function skeleton(key, notes) {
             (r.rawVersion && r.rawVersion !== c[0])) return;
         /* a cell of a block the record does not have (a field's multiple values {0}) stays absent: holes break the stream (ДО) */
         if (r.at.length > 2 && getAt(c, r.at) === undefined) return;
+        /* a rule of the XDTO oracle (8.5.4) fills its cell only where the block has it: an older block is shorter (a page's block 18) */
+        if (r.inBlock && getAt(c, r.at) === undefined) return;
         setAt(c, r.at, cellOf(r.base));
     });
     return { c: c, flags: s.flags, items: s.items, events: s.events, eventAt: s.eventAt, eventIds: s.eventIds };
@@ -1475,7 +1477,8 @@ function buildItem(el, ctx) {
         if (t === 'CommandSet' && tag === 'Table') { var tl = commandSetList(p, ctx, 'table', text(el, 'DataPath')); if (tl) c[56] = tl; return; }
         /* the selection of a spreadsheet field: cell 30 of its block, 0 when active, 2 never, 3 with several cells (the export's reading) */
         if (t === 'SelectionShowMode' && tag === 'SpreadSheetDocumentField' && Array.isArray(c[39]) && c[39].length > 30) {
-            var ssm = { WhenActive: '0', Always: '1', DontShow: '2', WhenMultipleCellsSelected: '3' }[text(p)];
+            /* 4: with several cells while active (ibcmd 8.5.4 XDTO oracle) */
+            var ssm = { WhenActive: '0', Always: '1', DontShow: '2', WhenMultipleCellsSelected: '3', WhenMultipleCellsSelectedWhenActive: '4' }[text(p)];
             /* ibcmd 8.3.27 also clears cell 11 for WhenActive alone (ВитринаЭлементов's field with each mode) */
             if (ssm) { c[39][30] = ssm; c[39][11] = ssm === '0' ? '0' : '1'; } else ctx.note(tag + '.SelectionShowMode ' + text(p));
             return;
@@ -1674,6 +1677,15 @@ function listExtra(props, ctx, owner) {
         ['11', b('ShowRoot', true)], ['12', b('AllowRootChoice', false)], ['14', [S('#'), 'eac7bfa0-10b4-4369-996c-d258871ad519', update === 'DontUpdate' ? '1' : '0']],
         ['15', [S('U')]], ['16', group], ['19', [S('S'), S('')]]];
     if (props.AllowGettingCurrentRowURL) extra.push(['20', b('AllowGettingCurrentRowURL', false)]);
+    /* a list's table is exported with its whole block (the period always); a table that is no list keeps only the properties
+     * it sets (ibcmd 8.5.4 XDTO oracle: AutoRefresh alone gives the code 5 alone) */
+    if (!props.Period) {
+        var codes = { AutoRefresh: '5', AutoRefreshPeriod: '6', TopLevelParent: '10', ChoiceFoldersAndItems: '8', RestoreCurrentRow: '9', ShowRoot: '11',
+            AllowRootChoice: '12', UpdateOnDataChange: '14', UserSettingsGroup: '16', AllowGettingCurrentRowURL: '20' };
+        var own = {};
+        Object.keys(props).forEach(function (n) { if (codes[n]) own[codes[n]] = true; });
+        extra = extra.filter(function (x) { return own[x[0]]; });
+    }
     return extra;
 }
 /* the event block: the first {n, (event, handler)×n, 1, 0, …} breadth first outside records (as the export reads it), a path */
