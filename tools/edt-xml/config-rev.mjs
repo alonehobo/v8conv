@@ -72,7 +72,7 @@ const CHILD_ORDER = ['Language', 'Subsystem', 'StyleItem', 'Style', 'CommonPictu
 /** Properties in Configurator order. Kinds: t text, b boolean (default false), l localized, c compatibility, e enum + default, r list. */
 const PROPS = [
   ['Name', 't'], ['Synonym', 'l'], ['Comment', 't'], ['NamePrefix', 't'], ['ConfigurationExtensionCompatibilityMode', 'c', 'Version8_5_1'],
-  ['DefaultRunMode', 't'], ['UsePurposes', 'purposes'], ['ScriptVariant', 't'], ['DefaultRoles', 'r'], ['Vendor', 't'],
+  ['DefaultRunMode', 't'], ['UsePurposes', 'purposes'], ['ScriptVariant', 'e', 'English'], ['DefaultRoles', 'r'], ['Vendor', 't'],
   ['Version', 't'], ['UpdateCatalogAddress', 't'], ['IncludeHelpInContents', 'b'], ['UseManagedFormInOrdinaryApplication', 'b'],
   ['UseOrdinaryFormInManagedApplication', 'b'], ['AdditionalFullTextSearchDictionaries', 'r'], ['CommonSettingsStorage', 't'],
   ['ReportsUserSettingsStorage', 't'], ['ReportsVariantsStorage', 't'], ['FormDataSettingsStorage', 't'],
@@ -100,7 +100,7 @@ const PROPS = [
 const EXT_PROPS = [
   ['ObjectBelonging', 't'], ['Name', 't'], ['Synonym', 'l'], ['Comment', 't'], ['ConfigurationExtensionPurpose', 'e', 'Patch'],
   ['KeepMappingToExtendedConfigurationObjectsByIDs', 'b'], ['NamePrefix', 't'], ['ConfigurationExtensionCompatibilityMode', 'c', 'Version8_5_1'],
-  ['DefaultRunMode', 't', 'base'], ['UsePurposes', 'purposes'], ['ScriptVariant', 't'], ['DefaultRoles', 'r', 'base'], ['Vendor', 't'],
+  ['DefaultRunMode', 't', 'base'], ['UsePurposes', 'purposes'], ['ScriptVariant', 'e', 'English'], ['DefaultRoles', 'r', 'base'], ['Vendor', 't'],
   ['Version', 't'], ['Caption', 'l', 'v85'], ['ShortCaption', 'l', 'v85'], ['DefaultLanguage', 't', 'base'], ['BriefInformation', 'l'], ['DetailedInformation', 'l'], ['Copyright', 'l'],
   ['VendorInformationAddress', 'l'], ['ConfigurationInformationAddress', 'l'], ['InterfaceCompatibilityMode', 'e', 'base'],
 ];

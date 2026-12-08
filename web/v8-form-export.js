@@ -3535,7 +3535,7 @@ COLOR_PATHS.ProgressBarField = { BorderColor: [39, 10] };
 COLOR_PATHS.ExtendedTooltip = COLOR_PATHS.LabelDecoration;
 COLOR_PATHS.TextDocumentField.BackColor = [39, 7];
 COLOR_PATHS.RadioButtonField.BorderColor = [39, 5];
-COLOR_PATHS.CalendarField = { BorderColor: [39, 11] };
+COLOR_PATHS.CalendarField = { Font: [39, 10], BorderColor: [39, 11] };
 Object.assign(COLOR_PATHS.CheckBoxField, { BorderColor: [39, 2], BackColor: [39, 3], TextColor: [39, 6], Font: [39, 7] });
 COLOR_PATHS.ColumnGroup.TitleBackColor = [20, 6];
 /* the search string: {width, …, back colour?, text colour, border colour, font} (КонтурЛогистика_Задачи: TextColor style:SpecialTextColor) */
