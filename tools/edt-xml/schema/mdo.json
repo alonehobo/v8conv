@@ -15568,7 +15568,7 @@
   }
  },
  "Configuration": {
-  "n": 232,
+  "n": 234,
   "edtOrder": [
    "name",
    "synonym",
@@ -15802,6 +15802,8 @@
    "ShortCaption": "",
    "Version85InterfaceMigrationMode": "DontUse",
    "ModalityUseMode": "Use",
+   "Synonym": "",
+   "DefaultLanguage": "",
    "DataLockControlMode": "Automatic"
   },
   "met": {
@@ -20880,7 +20882,7 @@
   }
  },
  "DataProcessor": {
-  "n": 6742,
+  "n": 6744,
   "edtOrder": [
    "producedTypes",
    "name",
@@ -21540,7 +21542,7 @@
   }
  },
  "DataProcessor.Form": {
-  "n": 23763,
+  "n": 23827,
   "edtOrder": [
    "name",
    "synonym",

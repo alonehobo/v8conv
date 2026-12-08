@@ -347,6 +347,7 @@ function applyRule(c, tag, name, el, ctx, onRaw85) {
         var df = T().V85_DEFAULTS && T().V85_DEFAULTS[tag];
         if (df && df[name] === v && r.at && r.base !== undefined && !/never/.test(r.base)) return setAt(c, r.at, cellOf(r.base));
     }
+    if (r.date) { var dm = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)$/.exec(v); return !!dm && setAt(c, r.at, dm.slice(1).join('')); }
     if (pk === 'localString' || Object.keys(vals).some(function (k) { return vals[k] === null; })) return setAt(c, r.at, localBlock(el));
     if (pk === 'number' && /^-?\d+(\.\d+)?$/.test(v)) return setAt(c, r.at, v);
     if (pk === 'string') return setAt(c, r.at, S(el.text || ''));

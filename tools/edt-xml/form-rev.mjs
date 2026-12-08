@@ -217,6 +217,13 @@ function injectKey(key, wf) {
   return hit.m.get(wf);
 }
 const injects = (key, wf) => injectKey(key, wf) !== undefined;
+/** Injected into this kind of extInfo ('-': none)? An extInfo constant exists only in the kinds it was seen in
+ * (form.mjs injectExt): a table without a dynamic list gets no showRoot, so its XML needs no ShowRoot. */
+const injectsInto = (key, wf, extType) => {
+  const k = injectKey(key, wf);
+  const only = k !== undefined && fwd[key]?.injectExt?.[k];
+  return k !== undefined && (!only || only.includes(extType));
+};
 
 /** Is the EDT node equal to the constant the forward converter injects? */
 function isInjectConst(key, wf, ns) {
@@ -365,7 +372,7 @@ function body(key, tag, e, kind, ctx, asSettings = false) {
         // An extension's dump has RepostOnWrite exactly where EDT has it (113 of 113 borrowed forms).
       } else if (p === 'CheckBoxType' && byFeature.get('threestate')?.[0]?.text === 'true') {
         // A check box with three states has no default check box type (конфигурация А 68 of 68), as EDT's export.
-      } else if (injects(key, wf)) {
+      } else if (injectsInto(key, wf, (ext && attrOf(ext, 'type')) || '-')) {
         // The forward converter would inject the feature: the XML must carry the EMF default.
         const ab = absOf(pi);
         const emf = fwd[key]?.emfDefault?.[p] ?? ab?.t;

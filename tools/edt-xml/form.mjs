@@ -147,6 +147,8 @@ function value(f, p) {
   if (p.local === 'ChildrenAlign' && OLD_ALIGN.test(p.text)) return [el(f, [], [], p.text.replace(OLD_ALIGN, 'Items$2Titles$1'))];
   const HCV = { UseContentHeight: 'ByContent', UseHeightInFormRows: 'InFormRows', UseHeightInTableRows: 'InTableRows' };
   if (p.local === 'HeightControlVariant' && HCV[p.text]) return [el(f, [], [], HCV[p.text])];
+  // EDT names the rectangle of the multiple values picture Square (the oracle import, 8.3.27).
+  if (p.local === 'MultipleValuePictureShape' && p.text === 'Rect') return [el(f, [], [], 'Square')];
   if (/ScrollBar$/.test(p.local) && p.text === 'true') return [el(f, [], [], 'ScrollAlways')];
   if (p.local === 'UseAlways' || p.local === 'Save') return kids(p).map((i) => el(f, [['xsi:type', 'form:DataPath']], [el('segments', [], [], dataPath(i.text))]));
   if (/Color$/.test(p.local) && !p.children.length && !/^(true|false)$/.test(p.text)) {
@@ -336,6 +338,7 @@ function node(ctxKey, x, edtName, extKind) {
   if (name !== undefined) item.push(el('name', [], [], name === '' && edtName === 'autoCommandBar' ? 'FormCommandBar' : name));
   if (id !== undefined && !(id === '0' && ctxKey === 'Attribute')) item.push(el('id', [], [], id));
   // 8.5: EditMode=EnterOnInput with AutoEditMode=true is EDT's editMode Auto (БСП 3.2: 6338 of 6338).
+  const extProps = []; // extInfo features of the dump's properties, a default value included
   const autoEdit = kids(x).some((c) => c.local === 'AutoEditMode' && c.text === 'true');
   const props = formProps(x);
   for (const [i, p] of props.entries()) {
@@ -374,6 +377,7 @@ function node(ctxKey, x, edtName, extKind) {
     const where = place ? place.split(':')[0] : 'item';
     const f = place ? place.split(':')[1] : formFeature(ctxKey, p.local);
     set.add(f.toLowerCase());
+    if (where === 'ext') extProps.push(f);
     if (s.emfDefault?.[p.local] !== undefined && s.emfDefault[p.local] === p.text && !p.children.length) continue;
     // A graphical scheme field names the horizontal alignment commands AlignH* in EDT (ЗУП КОРП).
     if (p.local === 'CommandSet' && ctxKey.startsWith('GraphicalSchemaField')) {
@@ -385,6 +389,13 @@ function node(ctxKey, x, edtName, extKind) {
   // Nodes of the dump's properties, in its order: an unknown feature is placed by its neighbours among them.
   const fromXmlItem = item.length;
   const fromXmlExt = ext.length;
+  // extInfo properties of an item whose type gives no extInfo: EDT makes the one kind the context has (the oracle:
+  // a table without a dynamic list keeps AutoRefresh in DynamicListTableExtInfo, 17 of 17); else they were lost silently.
+  if (!extKind && extProps.length && (s.extByType?.[typeKeyOf(x, attrTypes)] ?? s.ext ?? '-') === '-') {
+    const kinds = [...new Set(Object.values(s.extByType || {}).filter((k) => k !== '-'))];
+    if (kinds.length === 1) extKind = kinds[0];
+    else warn('drop', 'form-ext-without-kind', `${ctxKey} ${name ?? ''}: ${extProps.join(', ')}`);
+  }
   // Attribute settings go to extInfo: a type description (value list items), or a record (dynamic list …).
   const st = kid(x, 'Settings');
   const stType = st && attrOf(st, 'type');

@@ -4648,6 +4648,7 @@ function unpackConfiguration(source, opts) {
                     else {
                         out.compatibilityMode = ctx.mainCompatibilityMode ?? null;
                         if (ctx.configPropertiesId) out.configuration = { propertiesId: ctx.configPropertiesId, name: ctx.names[ctx.rootId] };
+                        if (ctx.scriptVariant) out.scriptVariant = ctx.scriptVariant;
                     }
                     PREPARED.forEach(function (k) { out[k] = ctx[k]; });
                     opts.onPrepared(out);

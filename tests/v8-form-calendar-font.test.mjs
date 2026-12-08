@@ -21,3 +21,19 @@ test('managed calendar preserves its explicitly set font', () => {
     assert.ok(result.text.includes(font), result.text);
   }
 });
+
+test('managed calendar keeps its representation period', () => {
+  const period = '<BeginOfRepresentationPeriod>2020-01-01T00:00:00</BeginOfRepresentationPeriod>'
+    + '<EndOfRepresentationPeriod>2030-12-31T00:00:00</EndOfRepresentationPeriod>';
+  for (const [format, version] of [['83', '2.20'], ['85', '2.21']]) {
+    const source = `<Form version="${version}"><ChildItems><CalendarField name="Calendar" id="1">${period}
+      <ContextMenu name="CalendarContextMenu" id="2"/>
+      <ExtendedTooltip name="CalendarExtendedTooltip" id="3"/>
+    </CalendarField></ChildItems></Form>`;
+    const packed = buildForm(source, { parseXml, format, ext: false });
+    assert.deepEqual(packed.notes, []);
+    const result = formXml(packed.tree, { plain: true, ext: false, v85: format === '85', version });
+    assert.deepEqual(result.notes, []);
+    assert.ok(result.text.replace(/>\s+</g, '><').includes(period), result.text);
+  }
+});

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.0.2';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TOOLS = { pack: path.join(here, 'v8-pack.mjs'), edt: path.join(here, 'edt-xml', 'cli.mjs') };
 

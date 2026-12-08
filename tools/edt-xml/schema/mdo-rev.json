@@ -677,7 +677,7 @@
   }
  },
  "@StandardAttributes": {
-  "n": 333773,
+  "n": 333818,
   "xmlOrder": [
    "name",
    "LinkByType",
@@ -776,7 +776,7 @@
     "shapes": [
      "text"
     ],
-    "optional": 0.9999970039517876,
+    "optional": 0.9999970043556669,
     "def": {
      "n": "xr:TypeReductionMode",
      "t": "TransformValues"
@@ -1381,7 +1381,7 @@
   }
  },
  "@ChoiceParameters": {
-  "n": 44338,
+  "n": 44349,
   "xmlOrder": [
    "name",
    "value"
@@ -3111,7 +3111,7 @@
   }
  },
  "@ChoiceParameterLinks": {
-  "n": 59237,
+  "n": 59247,
   "xmlOrder": [
    "Name",
    "DataPath",
@@ -15375,7 +15375,7 @@
   }
  },
  "DataProcessor": {
-  "n": 7377,
+  "n": 7379,
   "xmlOrder": [
    "Name",
    "Synonym",
@@ -15496,7 +15496,7 @@
    "Manager"
   ],
   "info": {
-   "types": 7377
+   "types": 7379
   },
   "gi": {
    "Object": "DataProcessorObject|",
@@ -15507,7 +15507,7 @@
    "managerType": "Manager"
   },
   "co": {
-   "full": 6856,
+   "full": 6858,
    "kind:Form": "forms",
    "kind:Command": "commands",
    "kind:Attribute": "attributes",
@@ -15517,7 +15517,7 @@
   }
  },
  "DataProcessor.Form": {
-  "n": 26794,
+  "n": 26858,
   "xmlOrder": [
    "Name",
    "Synonym",
@@ -15617,7 +15617,7 @@
     "shapes": [
      "text"
     ],
-    "optional": 0.18922146749272226,
+    "optional": 0.1887705711519845,
     "absentIn": [
      "2.20"
     ],
@@ -30926,6 +30926,1899 @@
   "edtKind": {},
   "co": {}
  },
+ "ExternalDataProcessor": {
+  "n": 144,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "DefaultForm",
+   "AuxiliaryForm"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local"
+    ]
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "DefaultForm": {
+    "names": "DefaultForm",
+    "shape": "text",
+    "shapes": [
+     "text",
+     "empty"
+    ],
+    "def": {
+     "n": "DefaultForm"
+    }
+   },
+   "AuxiliaryForm": {
+    "names": "AuxiliaryForm",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "AuxiliaryForm"
+    }
+   }
+  },
+  "childOrder": [
+   "Attribute",
+   "TabularSection",
+   "Form",
+   "Template"
+  ],
+  "giOrder": [
+   "Object"
+  ],
+  "info": {
+   "types": 144
+  },
+  "gi": {
+   "other:ContainedObject": "xr:ContainedObject",
+   "Object": "ExternalDataProcessorObject|"
+  },
+  "edtKind": {
+   "objectType": "Object"
+  },
+  "co": {
+   "full": 137,
+   "kind:Form": "forms",
+   "kind:Template": "templates",
+   "empty": 7,
+   "kind:Attribute": "attributes",
+   "kind:TabularSection": "tabularSections"
+  }
+ },
+ "ExternalDataProcessor.Form": {
+  "n": 713,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "FormType",
+   "IncludeHelpInContents",
+   "UsePurposes",
+   "UseInInterfaceCompatibilityMode",
+   "ExtendedPresentation"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local",
+     "empty"
+    ],
+    "def": {
+     "n": "Synonym"
+    }
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "FormType": {
+    "names": "FormType",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "FormType",
+     "t": "Managed"
+    }
+   },
+   "IncludeHelpInContents": {
+    "names": "IncludeHelpInContents",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "IncludeHelpInContents",
+     "t": "false"
+    }
+   },
+   "UsePurposes": {
+    "names": "UsePurposes",
+    "shape": "list",
+    "shapes": [
+     "list"
+    ],
+    "item": [
+     "v8:Value",
+     [
+      [
+       "xsi:type",
+       "app:ApplicationUsePurpose"
+      ]
+     ]
+    ]
+   },
+   "ExtendedPresentation": {
+    "names": "ExtendedPresentation",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "ExtendedPresentation"
+    }
+   },
+   "UseInInterfaceCompatibilityMode": {
+    "names": "UseInInterfaceCompatibilityMode",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "optional": 0.17251051893408134,
+    "absentIn": [
+     "2.20"
+    ],
+    "def": {
+     "n": "UseInInterfaceCompatibilityMode",
+     "t": "Any"
+    }
+   }
+  },
+  "info": {},
+  "edtKind": {},
+  "co": {}
+ },
+ "ExternalDataProcessor.Template": {
+  "n": 270,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "TemplateType"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local",
+     "empty"
+    ],
+    "def": {
+     "n": "Synonym"
+    }
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "TemplateType": {
+    "names": "TemplateType",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "TemplateType",
+     "t": "SpreadsheetDocument"
+    }
+   }
+  },
+  "info": {},
+  "edtKind": {},
+  "co": {}
+ },
+ "ExternalReport": {
+  "n": 140,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "DefaultForm",
+   "AuxiliaryForm",
+   "MainDataCompositionSchema",
+   "DefaultSettingsForm",
+   "AuxiliarySettingsForm",
+   "DefaultVariantForm",
+   "VariantsStorage",
+   "SettingsStorage"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local"
+    ]
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "DefaultForm": {
+    "names": "DefaultForm",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "DefaultForm"
+    }
+   },
+   "AuxiliaryForm": {
+    "names": "AuxiliaryForm",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "AuxiliaryForm"
+    }
+   },
+   "MainDataCompositionSchema": {
+    "names": "MainDataCompositionSchema",
+    "shape": "text",
+    "shapes": [
+     "text",
+     "empty"
+    ],
+    "def": {
+     "n": "MainDataCompositionSchema"
+    }
+   },
+   "DefaultSettingsForm": {
+    "names": "DefaultSettingsForm",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "DefaultSettingsForm"
+    }
+   },
+   "AuxiliarySettingsForm": {
+    "names": "AuxiliarySettingsForm",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "AuxiliarySettingsForm"
+    }
+   },
+   "DefaultVariantForm": {
+    "names": "DefaultVariantForm",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "DefaultVariantForm"
+    }
+   },
+   "VariantsStorage": {
+    "names": "VariantsStorage",
+    "shape": "text",
+    "shapes": [
+     "text",
+     "empty"
+    ],
+    "def": {
+     "n": "VariantsStorage"
+    }
+   },
+   "SettingsStorage": {
+    "names": "SettingsStorage",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "SettingsStorage"
+    }
+   }
+  },
+  "childOrder": [
+   "Attribute",
+   "TabularSection",
+   "Form",
+   "Template"
+  ],
+  "giOrder": [
+   "Object"
+  ],
+  "info": {
+   "types": 140
+  },
+  "gi": {
+   "other:ContainedObject": "xr:ContainedObject",
+   "Object": "ExternalReportObject|"
+  },
+  "edtKind": {
+   "objectType": "Object"
+  },
+  "co": {
+   "full": 140,
+   "kind:Template": "templates",
+   "kind:Form": "forms",
+   "kind:Attribute": "attributes",
+   "kind:TabularSection": "tabularSections"
+  }
+ },
+ "ExternalReport.Template": {
+  "n": 155,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "TemplateType"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local"
+    ]
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "TemplateType": {
+    "names": "TemplateType",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "TemplateType",
+     "t": "SpreadsheetDocument"
+    }
+   }
+  },
+  "info": {},
+  "edtKind": {},
+  "co": {}
+ },
+ "ExternalDataProcessor.Attribute": {
+  "n": 134,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "Type",
+   "PasswordMode",
+   "Format",
+   "EditFormat",
+   "ToolTip",
+   "MarkNegatives",
+   "Mask",
+   "MultiLine",
+   "ExtendedEdit",
+   "MinValue",
+   "MaxValue",
+   "FillChecking",
+   "ChoiceFoldersAndItems",
+   "ChoiceParameterLinks",
+   "ChoiceParameters",
+   "QuickChoice",
+   "CreateOnInput",
+   "ChoiceForm",
+   "LinkByType",
+   "ChoiceHistoryOnInput"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local",
+     "empty"
+    ],
+    "def": {
+     "n": "Synonym"
+    }
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "Type": {
+    "names": "Type",
+    "shape": "type",
+    "shapes": [
+     "type",
+     "empty"
+    ]
+   },
+   "PasswordMode": {
+    "names": "PasswordMode",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "PasswordMode",
+     "t": "false"
+    }
+   },
+   "Format": {
+    "names": "Format",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "local"
+    ],
+    "def": {
+     "n": "Format"
+    }
+   },
+   "EditFormat": {
+    "names": "EditFormat",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "local"
+    ],
+    "def": {
+     "n": "EditFormat"
+    }
+   },
+   "ToolTip": {
+    "names": "ToolTip",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "local"
+    ],
+    "def": {
+     "n": "ToolTip"
+    }
+   },
+   "MarkNegatives": {
+    "names": "MarkNegatives",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "MarkNegatives",
+     "t": "false"
+    }
+   },
+   "Mask": {
+    "names": "Mask",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "Mask"
+    }
+   },
+   "MultiLine": {
+    "names": "MultiLine",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "MultiLine",
+     "t": "false"
+    }
+   },
+   "ExtendedEdit": {
+    "names": "ExtendedEdit",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ExtendedEdit",
+     "t": "false"
+    }
+   },
+   "MinValue": {
+    "names": "MinValue",
+    "shape": "nil",
+    "shapes": [
+     "nil"
+    ],
+    "xa": [
+     [
+      "xsi:nil",
+      "true"
+     ]
+    ]
+   },
+   "MaxValue": {
+    "names": "MaxValue",
+    "shape": "nil",
+    "shapes": [
+     "nil"
+    ],
+    "xa": [
+     [
+      "xsi:nil",
+      "true"
+     ]
+    ]
+   },
+   "FillChecking": {
+    "names": "FillChecking",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "FillChecking",
+     "t": "DontCheck"
+    }
+   },
+   "ChoiceFoldersAndItems": {
+    "names": "ChoiceFoldersAndItems",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ChoiceFoldersAndItems",
+     "t": "Items"
+    }
+   },
+   "ChoiceParameterLinks": {
+    "names": "ChoiceParameterLinks",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "records"
+    ],
+    "itemName": "xr:Link",
+    "def": {
+     "n": "ChoiceParameterLinks"
+    }
+   },
+   "ChoiceParameters": {
+    "names": "ChoiceParameters",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "ChoiceParameters"
+    }
+   },
+   "QuickChoice": {
+    "names": "QuickChoice",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "QuickChoice",
+     "t": "Auto"
+    }
+   },
+   "CreateOnInput": {
+    "names": "CreateOnInput",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "CreateOnInput",
+     "t": "Auto"
+    }
+   },
+   "ChoiceForm": {
+    "names": "ChoiceForm",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "ChoiceForm"
+    }
+   },
+   "LinkByType": {
+    "names": "LinkByType",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "LinkByType"
+    }
+   },
+   "ChoiceHistoryOnInput": {
+    "names": "ChoiceHistoryOnInput",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ChoiceHistoryOnInput",
+     "t": "Auto"
+    }
+   }
+  },
+  "info": {
+   "none": 134
+  },
+  "edtKind": {},
+  "co": {
+   "none": 134
+  }
+ },
+ "ExternalReport.Form": {
+  "n": 66,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "FormType",
+   "IncludeHelpInContents",
+   "UsePurposes",
+   "ExtendedPresentation"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local"
+    ]
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "FormType": {
+    "names": "FormType",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "FormType",
+     "t": "Managed"
+    }
+   },
+   "IncludeHelpInContents": {
+    "names": "IncludeHelpInContents",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "IncludeHelpInContents",
+     "t": "false"
+    }
+   },
+   "UsePurposes": {
+    "names": "UsePurposes",
+    "shape": "list",
+    "shapes": [
+     "list"
+    ],
+    "item": [
+     "v8:Value",
+     [
+      [
+       "xsi:type",
+       "app:ApplicationUsePurpose"
+      ]
+     ]
+    ]
+   },
+   "ExtendedPresentation": {
+    "names": "ExtendedPresentation",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "ExtendedPresentation"
+    }
+   }
+  },
+  "info": {},
+  "edtKind": {},
+  "co": {}
+ },
+ "ExternalDataProcessor.TabularSection": {
+  "n": 21,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "ToolTip",
+   "FillChecking",
+   "StandardAttributes"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local"
+    ]
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "ToolTip": {
+    "names": "ToolTip",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "local"
+    ],
+    "def": {
+     "n": "ToolTip"
+    }
+   },
+   "FillChecking": {
+    "names": "FillChecking",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "FillChecking",
+     "t": "DontCheck"
+    }
+   },
+   "StandardAttributes": {
+    "names": "StandardAttributes",
+    "shape": "records",
+    "shapes": [
+     "records"
+    ],
+    "itemName": "xr:StandardAttribute",
+    "optional": 0.8095238095238095
+   }
+  },
+  "childOrder": [
+   "Attribute"
+  ],
+  "giOrder": [
+   "TabularSection",
+   "TabularSectionRow"
+  ],
+  "info": {
+   "types": 21
+  },
+  "gi": {
+   "TabularSection": "DataProcessorTabularSection|",
+   "TabularSectionRow": "DataProcessorTabularSectionRow|"
+  },
+  "edtKind": {
+   "objectType": "TabularSection",
+   "rowType": "TabularSectionRow"
+  },
+  "co": {
+   "full": 21,
+   "kind:Attribute": "attributes"
+  }
+ },
+ "ExternalDataProcessor.TabularSection.Attribute": {
+  "n": 249,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "Type",
+   "PasswordMode",
+   "Format",
+   "EditFormat",
+   "ToolTip",
+   "MarkNegatives",
+   "Mask",
+   "MultiLine",
+   "ExtendedEdit",
+   "MinValue",
+   "MaxValue",
+   "FillFromFillingValue",
+   "FillValue",
+   "FillChecking",
+   "ChoiceFoldersAndItems",
+   "ChoiceParameterLinks",
+   "ChoiceParameters",
+   "QuickChoice",
+   "CreateOnInput",
+   "ChoiceForm",
+   "LinkByType",
+   "ChoiceHistoryOnInput"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local"
+    ]
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "Type": {
+    "names": "Type",
+    "shape": "type",
+    "shapes": [
+     "type"
+    ]
+   },
+   "PasswordMode": {
+    "names": "PasswordMode",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "PasswordMode",
+     "t": "false"
+    }
+   },
+   "Format": {
+    "names": "Format",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "local"
+    ],
+    "def": {
+     "n": "Format"
+    }
+   },
+   "EditFormat": {
+    "names": "EditFormat",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "EditFormat"
+    }
+   },
+   "ToolTip": {
+    "names": "ToolTip",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "local"
+    ],
+    "def": {
+     "n": "ToolTip"
+    }
+   },
+   "MarkNegatives": {
+    "names": "MarkNegatives",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "MarkNegatives",
+     "t": "false"
+    }
+   },
+   "Mask": {
+    "names": "Mask",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "text"
+    ],
+    "def": {
+     "n": "Mask"
+    }
+   },
+   "MultiLine": {
+    "names": "MultiLine",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "MultiLine",
+     "t": "false"
+    }
+   },
+   "ExtendedEdit": {
+    "names": "ExtendedEdit",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ExtendedEdit",
+     "t": "false"
+    }
+   },
+   "MinValue": {
+    "names": "MinValue",
+    "shape": "nil",
+    "shapes": [
+     "nil"
+    ],
+    "xa": [
+     [
+      "xsi:nil",
+      "true"
+     ]
+    ]
+   },
+   "MaxValue": {
+    "names": "MaxValue",
+    "shape": "nil",
+    "shapes": [
+     "nil"
+    ],
+    "xa": [
+     [
+      "xsi:nil",
+      "true"
+     ]
+    ]
+   },
+   "FillFromFillingValue": {
+    "names": "FillFromFillingValue",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "FillFromFillingValue",
+     "t": "false"
+    }
+   },
+   "FillValue": {
+    "names": "FillValue",
+    "shape": "nil",
+    "shapes": [
+     "nil",
+     "text"
+    ],
+    "xa": [
+     [
+      "xsi:nil",
+      "true"
+     ]
+    ]
+   },
+   "FillChecking": {
+    "names": "FillChecking",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "FillChecking",
+     "t": "DontCheck"
+    }
+   },
+   "ChoiceFoldersAndItems": {
+    "names": "ChoiceFoldersAndItems",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ChoiceFoldersAndItems",
+     "t": "Items"
+    }
+   },
+   "ChoiceParameterLinks": {
+    "names": "ChoiceParameterLinks",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "records"
+    ],
+    "itemName": "xr:Link",
+    "def": {
+     "n": "ChoiceParameterLinks"
+    }
+   },
+   "ChoiceParameters": {
+    "names": "ChoiceParameters",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "records"
+    ],
+    "itemName": "app:item",
+    "def": {
+     "n": "ChoiceParameters"
+    }
+   },
+   "QuickChoice": {
+    "names": "QuickChoice",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "QuickChoice",
+     "t": "Auto"
+    }
+   },
+   "CreateOnInput": {
+    "names": "CreateOnInput",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "CreateOnInput",
+     "t": "Auto"
+    }
+   },
+   "ChoiceForm": {
+    "names": "ChoiceForm",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "ChoiceForm"
+    }
+   },
+   "LinkByType": {
+    "names": "LinkByType",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "LinkByType"
+    }
+   },
+   "ChoiceHistoryOnInput": {
+    "names": "ChoiceHistoryOnInput",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ChoiceHistoryOnInput",
+     "t": "Auto"
+    }
+   }
+  },
+  "info": {
+   "none": 249
+  },
+  "edtKind": {},
+  "co": {
+   "none": 249
+  }
+ },
+ "ExternalReport.Attribute": {
+  "n": 237,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "Type",
+   "PasswordMode",
+   "Format",
+   "EditFormat",
+   "ToolTip",
+   "MarkNegatives",
+   "Mask",
+   "MultiLine",
+   "ExtendedEdit",
+   "MinValue",
+   "MaxValue",
+   "FillChecking",
+   "ChoiceFoldersAndItems",
+   "ChoiceParameterLinks",
+   "ChoiceParameters",
+   "QuickChoice",
+   "CreateOnInput",
+   "ChoiceForm",
+   "LinkByType",
+   "ChoiceHistoryOnInput"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local"
+    ]
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "Type": {
+    "names": "Type",
+    "shape": "type",
+    "shapes": [
+     "type",
+     "empty"
+    ]
+   },
+   "PasswordMode": {
+    "names": "PasswordMode",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "PasswordMode",
+     "t": "false"
+    }
+   },
+   "Format": {
+    "names": "Format",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "Format"
+    }
+   },
+   "EditFormat": {
+    "names": "EditFormat",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "EditFormat"
+    }
+   },
+   "ToolTip": {
+    "names": "ToolTip",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "local"
+    ],
+    "def": {
+     "n": "ToolTip"
+    }
+   },
+   "MarkNegatives": {
+    "names": "MarkNegatives",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "MarkNegatives",
+     "t": "false"
+    }
+   },
+   "Mask": {
+    "names": "Mask",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "Mask"
+    }
+   },
+   "MultiLine": {
+    "names": "MultiLine",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "MultiLine",
+     "t": "false"
+    }
+   },
+   "ExtendedEdit": {
+    "names": "ExtendedEdit",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ExtendedEdit",
+     "t": "false"
+    }
+   },
+   "MinValue": {
+    "names": "MinValue",
+    "shape": "nil",
+    "shapes": [
+     "nil"
+    ],
+    "xa": [
+     [
+      "xsi:nil",
+      "true"
+     ]
+    ]
+   },
+   "MaxValue": {
+    "names": "MaxValue",
+    "shape": "nil",
+    "shapes": [
+     "nil"
+    ],
+    "xa": [
+     [
+      "xsi:nil",
+      "true"
+     ]
+    ]
+   },
+   "FillChecking": {
+    "names": "FillChecking",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "FillChecking",
+     "t": "DontCheck"
+    }
+   },
+   "ChoiceFoldersAndItems": {
+    "names": "ChoiceFoldersAndItems",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ChoiceFoldersAndItems",
+     "t": "Items"
+    }
+   },
+   "ChoiceParameterLinks": {
+    "names": "ChoiceParameterLinks",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "ChoiceParameterLinks"
+    }
+   },
+   "ChoiceParameters": {
+    "names": "ChoiceParameters",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "ChoiceParameters"
+    }
+   },
+   "QuickChoice": {
+    "names": "QuickChoice",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "QuickChoice",
+     "t": "Auto"
+    }
+   },
+   "CreateOnInput": {
+    "names": "CreateOnInput",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "CreateOnInput",
+     "t": "Auto"
+    }
+   },
+   "ChoiceForm": {
+    "names": "ChoiceForm",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "ChoiceForm"
+    }
+   },
+   "LinkByType": {
+    "names": "LinkByType",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "LinkByType"
+    }
+   },
+   "ChoiceHistoryOnInput": {
+    "names": "ChoiceHistoryOnInput",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ChoiceHistoryOnInput",
+     "t": "Auto"
+    }
+   }
+  },
+  "info": {
+   "none": 237
+  },
+  "edtKind": {},
+  "co": {
+   "none": 237
+  }
+ },
+ "ExternalReport.TabularSection": {
+  "n": 28,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "ToolTip",
+   "FillChecking",
+   "StandardAttributes"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local"
+    ]
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "ToolTip": {
+    "names": "ToolTip",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "ToolTip"
+    }
+   },
+   "FillChecking": {
+    "names": "FillChecking",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "FillChecking",
+     "t": "DontCheck"
+    }
+   },
+   "StandardAttributes": {
+    "names": "StandardAttributes",
+    "shape": "records",
+    "shapes": [
+     "records"
+    ],
+    "itemName": "xr:StandardAttribute"
+   }
+  },
+  "childOrder": [
+   "Attribute"
+  ],
+  "giOrder": [
+   "TabularSection",
+   "TabularSectionRow"
+  ],
+  "info": {
+   "types": 28
+  },
+  "gi": {
+   "TabularSection": "ReportTabularSection|",
+   "TabularSectionRow": "ReportTabularSectionRow|"
+  },
+  "edtKind": {
+   "objectType": "TabularSection",
+   "rowType": "TabularSectionRow"
+  },
+  "co": {
+   "full": 28,
+   "kind:Attribute": "attributes"
+  }
+ },
+ "ExternalReport.TabularSection.Attribute": {
+  "n": 260,
+  "xmlOrder": [
+   "Name",
+   "Synonym",
+   "Comment",
+   "Type",
+   "PasswordMode",
+   "Format",
+   "EditFormat",
+   "ToolTip",
+   "MarkNegatives",
+   "Mask",
+   "MultiLine",
+   "ExtendedEdit",
+   "MinValue",
+   "MaxValue",
+   "FillFromFillingValue",
+   "FillValue",
+   "FillChecking",
+   "ChoiceFoldersAndItems",
+   "ChoiceParameterLinks",
+   "ChoiceParameters",
+   "QuickChoice",
+   "CreateOnInput",
+   "ChoiceForm",
+   "LinkByType",
+   "ChoiceHistoryOnInput"
+  ],
+  "props": {
+   "Name": {
+    "names": "Name",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ]
+   },
+   "Synonym": {
+    "names": "Synonym",
+    "shape": "local",
+    "shapes": [
+     "local"
+    ]
+   },
+   "Comment": {
+    "names": "Comment",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "Comment"
+    }
+   },
+   "Type": {
+    "names": "Type",
+    "shape": "type",
+    "shapes": [
+     "type"
+    ]
+   },
+   "PasswordMode": {
+    "names": "PasswordMode",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "PasswordMode",
+     "t": "false"
+    }
+   },
+   "Format": {
+    "names": "Format",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "Format"
+    }
+   },
+   "EditFormat": {
+    "names": "EditFormat",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "EditFormat"
+    }
+   },
+   "ToolTip": {
+    "names": "ToolTip",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "local"
+    ],
+    "def": {
+     "n": "ToolTip"
+    }
+   },
+   "MarkNegatives": {
+    "names": "MarkNegatives",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "MarkNegatives",
+     "t": "false"
+    }
+   },
+   "Mask": {
+    "names": "Mask",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "Mask"
+    }
+   },
+   "MultiLine": {
+    "names": "MultiLine",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "MultiLine",
+     "t": "false"
+    }
+   },
+   "ExtendedEdit": {
+    "names": "ExtendedEdit",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ExtendedEdit",
+     "t": "false"
+    }
+   },
+   "MinValue": {
+    "names": "MinValue",
+    "shape": "nil",
+    "shapes": [
+     "nil"
+    ],
+    "xa": [
+     [
+      "xsi:nil",
+      "true"
+     ]
+    ]
+   },
+   "MaxValue": {
+    "names": "MaxValue",
+    "shape": "nil",
+    "shapes": [
+     "nil"
+    ],
+    "xa": [
+     [
+      "xsi:nil",
+      "true"
+     ]
+    ]
+   },
+   "FillFromFillingValue": {
+    "names": "FillFromFillingValue",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "FillFromFillingValue",
+     "t": "false"
+    }
+   },
+   "FillValue": {
+    "names": "FillValue",
+    "shape": "nil",
+    "shapes": [
+     "nil",
+     "text"
+    ],
+    "xa": [
+     [
+      "xsi:nil",
+      "true"
+     ]
+    ]
+   },
+   "FillChecking": {
+    "names": "FillChecking",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "FillChecking",
+     "t": "DontCheck"
+    }
+   },
+   "ChoiceFoldersAndItems": {
+    "names": "ChoiceFoldersAndItems",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ChoiceFoldersAndItems",
+     "t": "Items"
+    }
+   },
+   "ChoiceParameterLinks": {
+    "names": "ChoiceParameterLinks",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "records"
+    ],
+    "itemName": "xr:Link",
+    "def": {
+     "n": "ChoiceParameterLinks"
+    }
+   },
+   "ChoiceParameters": {
+    "names": "ChoiceParameters",
+    "shape": "empty",
+    "shapes": [
+     "empty",
+     "records"
+    ],
+    "itemName": "app:item",
+    "def": {
+     "n": "ChoiceParameters"
+    }
+   },
+   "QuickChoice": {
+    "names": "QuickChoice",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "QuickChoice",
+     "t": "Auto"
+    }
+   },
+   "CreateOnInput": {
+    "names": "CreateOnInput",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "CreateOnInput",
+     "t": "Auto"
+    }
+   },
+   "ChoiceForm": {
+    "names": "ChoiceForm",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "ChoiceForm"
+    }
+   },
+   "LinkByType": {
+    "names": "LinkByType",
+    "shape": "empty",
+    "shapes": [
+     "empty"
+    ],
+    "def": {
+     "n": "LinkByType"
+    }
+   },
+   "ChoiceHistoryOnInput": {
+    "names": "ChoiceHistoryOnInput",
+    "shape": "text",
+    "shapes": [
+     "text"
+    ],
+    "def": {
+     "n": "ChoiceHistoryOnInput",
+     "t": "Auto"
+    }
+   }
+  },
+  "info": {
+   "none": 260
+  },
+  "edtKind": {},
+  "co": {
+   "none": 260
+  }
+ },
  "CommonModule^A": {
   "n": 114,
   "xmlOrder": [
@@ -35778,1900 +37671,6 @@
   },
   "co": {
    "empty": 1
-  }
- },
- "ExternalDataProcessor": {
-  "n": 144,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "DefaultForm",
-   "AuxiliaryForm"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local"
-    ]
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "DefaultForm": {
-    "names": "DefaultForm",
-    "shape": "text",
-    "shapes": [
-     "text",
-     "empty"
-    ],
-    "def": {
-     "n": "DefaultForm"
-    }
-   },
-   "AuxiliaryForm": {
-    "names": "AuxiliaryForm",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "AuxiliaryForm"
-    }
-   }
-  },
-  "childOrder": [
-   "Attribute",
-   "TabularSection",
-   "Form",
-   "Template"
-  ],
-  "giOrder": [
-   "Object"
-  ],
-  "info": {
-   "types": 144
-  },
-  "gi": {
-   "other:ContainedObject": "xr:ContainedObject",
-   "Object": "ExternalDataProcessorObject|"
-  },
-  "edtKind": {
-   "objectType": "Object"
-  },
-  "co": {
-   "full": 137,
-   "kind:Form": "forms",
-   "kind:Template": "templates",
-   "empty": 7,
-   "kind:Attribute": "attributes",
-   "kind:TabularSection": "tabularSections"
-  }
- },
- "ExternalDataProcessor.Form": {
-  "n": 713,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "FormType",
-   "IncludeHelpInContents",
-   "UsePurposes",
-   "UseInInterfaceCompatibilityMode",
-   "ExtendedPresentation"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local",
-     "empty"
-    ],
-    "def": {
-     "n": "Synonym"
-    }
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "FormType": {
-    "names": "FormType",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "FormType",
-     "t": "Managed"
-    }
-   },
-   "IncludeHelpInContents": {
-    "names": "IncludeHelpInContents",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "IncludeHelpInContents",
-     "t": "false"
-    }
-   },
-   "UsePurposes": {
-    "names": "UsePurposes",
-    "shape": "list",
-    "shapes": [
-     "list"
-    ],
-    "item": [
-     "v8:Value",
-     [
-      [
-       "xsi:type",
-       "app:ApplicationUsePurpose"
-      ]
-     ]
-    ]
-   },
-   "ExtendedPresentation": {
-    "names": "ExtendedPresentation",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "ExtendedPresentation"
-    }
-   },
-   "UseInInterfaceCompatibilityMode": {
-    "names": "UseInInterfaceCompatibilityMode",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "optional": 0.17251051893408134,
-    "absentIn": [
-     "2.20"
-    ],
-    "def": {
-     "n": "UseInInterfaceCompatibilityMode",
-     "t": "Any"
-    },
-    "defRare": true
-   }
-  },
-  "info": {},
-  "edtKind": {},
-  "co": {}
- },
- "ExternalDataProcessor.Template": {
-  "n": 270,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "TemplateType"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local",
-     "empty"
-    ],
-    "def": {
-     "n": "Synonym"
-    }
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "TemplateType": {
-    "names": "TemplateType",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "TemplateType",
-     "t": "SpreadsheetDocument"
-    }
-   }
-  },
-  "info": {},
-  "edtKind": {},
-  "co": {}
- },
- "ExternalReport": {
-  "n": 140,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "DefaultForm",
-   "AuxiliaryForm",
-   "MainDataCompositionSchema",
-   "DefaultSettingsForm",
-   "AuxiliarySettingsForm",
-   "DefaultVariantForm",
-   "VariantsStorage",
-   "SettingsStorage"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local"
-    ]
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "DefaultForm": {
-    "names": "DefaultForm",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "DefaultForm"
-    }
-   },
-   "AuxiliaryForm": {
-    "names": "AuxiliaryForm",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "AuxiliaryForm"
-    }
-   },
-   "MainDataCompositionSchema": {
-    "names": "MainDataCompositionSchema",
-    "shape": "text",
-    "shapes": [
-     "text",
-     "empty"
-    ],
-    "def": {
-     "n": "MainDataCompositionSchema"
-    }
-   },
-   "DefaultSettingsForm": {
-    "names": "DefaultSettingsForm",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "DefaultSettingsForm"
-    }
-   },
-   "AuxiliarySettingsForm": {
-    "names": "AuxiliarySettingsForm",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "AuxiliarySettingsForm"
-    }
-   },
-   "DefaultVariantForm": {
-    "names": "DefaultVariantForm",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "DefaultVariantForm"
-    }
-   },
-   "VariantsStorage": {
-    "names": "VariantsStorage",
-    "shape": "text",
-    "shapes": [
-     "text",
-     "empty"
-    ],
-    "def": {
-     "n": "VariantsStorage"
-    }
-   },
-   "SettingsStorage": {
-    "names": "SettingsStorage",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "SettingsStorage"
-    }
-   }
-  },
-  "childOrder": [
-   "Attribute",
-   "TabularSection",
-   "Form",
-   "Template"
-  ],
-  "giOrder": [
-   "Object"
-  ],
-  "info": {
-   "types": 140
-  },
-  "gi": {
-   "other:ContainedObject": "xr:ContainedObject",
-   "Object": "ExternalReportObject|"
-  },
-  "edtKind": {
-   "objectType": "Object"
-  },
-  "co": {
-   "full": 140,
-   "kind:Template": "templates",
-   "kind:Form": "forms",
-   "kind:Attribute": "attributes",
-   "kind:TabularSection": "tabularSections"
-  }
- },
- "ExternalReport.Template": {
-  "n": 155,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "TemplateType"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local"
-    ]
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "TemplateType": {
-    "names": "TemplateType",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "TemplateType",
-     "t": "SpreadsheetDocument"
-    }
-   }
-  },
-  "info": {},
-  "edtKind": {},
-  "co": {}
- },
- "ExternalDataProcessor.Attribute": {
-  "n": 134,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "Type",
-   "PasswordMode",
-   "Format",
-   "EditFormat",
-   "ToolTip",
-   "MarkNegatives",
-   "Mask",
-   "MultiLine",
-   "ExtendedEdit",
-   "MinValue",
-   "MaxValue",
-   "FillChecking",
-   "ChoiceFoldersAndItems",
-   "ChoiceParameterLinks",
-   "ChoiceParameters",
-   "QuickChoice",
-   "CreateOnInput",
-   "ChoiceForm",
-   "LinkByType",
-   "ChoiceHistoryOnInput"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local",
-     "empty"
-    ],
-    "def": {
-     "n": "Synonym"
-    }
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "Type": {
-    "names": "Type",
-    "shape": "type",
-    "shapes": [
-     "type",
-     "empty"
-    ]
-   },
-   "PasswordMode": {
-    "names": "PasswordMode",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "PasswordMode",
-     "t": "false"
-    }
-   },
-   "Format": {
-    "names": "Format",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "local"
-    ],
-    "def": {
-     "n": "Format"
-    }
-   },
-   "EditFormat": {
-    "names": "EditFormat",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "local"
-    ],
-    "def": {
-     "n": "EditFormat"
-    }
-   },
-   "ToolTip": {
-    "names": "ToolTip",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "local"
-    ],
-    "def": {
-     "n": "ToolTip"
-    }
-   },
-   "MarkNegatives": {
-    "names": "MarkNegatives",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "MarkNegatives",
-     "t": "false"
-    }
-   },
-   "Mask": {
-    "names": "Mask",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "Mask"
-    }
-   },
-   "MultiLine": {
-    "names": "MultiLine",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "MultiLine",
-     "t": "false"
-    }
-   },
-   "ExtendedEdit": {
-    "names": "ExtendedEdit",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ExtendedEdit",
-     "t": "false"
-    }
-   },
-   "MinValue": {
-    "names": "MinValue",
-    "shape": "nil",
-    "shapes": [
-     "nil"
-    ],
-    "xa": [
-     [
-      "xsi:nil",
-      "true"
-     ]
-    ]
-   },
-   "MaxValue": {
-    "names": "MaxValue",
-    "shape": "nil",
-    "shapes": [
-     "nil"
-    ],
-    "xa": [
-     [
-      "xsi:nil",
-      "true"
-     ]
-    ]
-   },
-   "FillChecking": {
-    "names": "FillChecking",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "FillChecking",
-     "t": "DontCheck"
-    }
-   },
-   "ChoiceFoldersAndItems": {
-    "names": "ChoiceFoldersAndItems",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ChoiceFoldersAndItems",
-     "t": "Items"
-    }
-   },
-   "ChoiceParameterLinks": {
-    "names": "ChoiceParameterLinks",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "records"
-    ],
-    "itemName": "xr:Link",
-    "def": {
-     "n": "ChoiceParameterLinks"
-    }
-   },
-   "ChoiceParameters": {
-    "names": "ChoiceParameters",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "ChoiceParameters"
-    }
-   },
-   "QuickChoice": {
-    "names": "QuickChoice",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "QuickChoice",
-     "t": "Auto"
-    }
-   },
-   "CreateOnInput": {
-    "names": "CreateOnInput",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "CreateOnInput",
-     "t": "Auto"
-    }
-   },
-   "ChoiceForm": {
-    "names": "ChoiceForm",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "ChoiceForm"
-    }
-   },
-   "LinkByType": {
-    "names": "LinkByType",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "LinkByType"
-    }
-   },
-   "ChoiceHistoryOnInput": {
-    "names": "ChoiceHistoryOnInput",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ChoiceHistoryOnInput",
-     "t": "Auto"
-    }
-   }
-  },
-  "info": {
-   "none": 134
-  },
-  "edtKind": {},
-  "co": {
-   "none": 134
-  }
- },
- "ExternalReport.Form": {
-  "n": 66,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "FormType",
-   "IncludeHelpInContents",
-   "UsePurposes",
-   "ExtendedPresentation"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local"
-    ]
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "FormType": {
-    "names": "FormType",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "FormType",
-     "t": "Managed"
-    }
-   },
-   "IncludeHelpInContents": {
-    "names": "IncludeHelpInContents",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "IncludeHelpInContents",
-     "t": "false"
-    }
-   },
-   "UsePurposes": {
-    "names": "UsePurposes",
-    "shape": "list",
-    "shapes": [
-     "list"
-    ],
-    "item": [
-     "v8:Value",
-     [
-      [
-       "xsi:type",
-       "app:ApplicationUsePurpose"
-      ]
-     ]
-    ]
-   },
-   "ExtendedPresentation": {
-    "names": "ExtendedPresentation",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "ExtendedPresentation"
-    }
-   }
-  },
-  "info": {},
-  "edtKind": {},
-  "co": {}
- },
- "ExternalDataProcessor.TabularSection": {
-  "n": 21,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "ToolTip",
-   "FillChecking",
-   "StandardAttributes"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local"
-    ]
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "ToolTip": {
-    "names": "ToolTip",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "local"
-    ],
-    "def": {
-     "n": "ToolTip"
-    }
-   },
-   "FillChecking": {
-    "names": "FillChecking",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "FillChecking",
-     "t": "DontCheck"
-    }
-   },
-   "StandardAttributes": {
-    "names": "StandardAttributes",
-    "shape": "records",
-    "shapes": [
-     "records"
-    ],
-    "itemName": "xr:StandardAttribute",
-    "optional": 0.8095238095238095
-   }
-  },
-  "childOrder": [
-   "Attribute"
-  ],
-  "giOrder": [
-   "TabularSection",
-   "TabularSectionRow"
-  ],
-  "info": {
-   "types": 21
-  },
-  "gi": {
-   "TabularSection": "DataProcessorTabularSection|",
-   "TabularSectionRow": "DataProcessorTabularSectionRow|"
-  },
-  "edtKind": {
-   "objectType": "TabularSection",
-   "rowType": "TabularSectionRow"
-  },
-  "co": {
-   "full": 21,
-   "kind:Attribute": "attributes"
-  }
- },
- "ExternalDataProcessor.TabularSection.Attribute": {
-  "n": 249,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "Type",
-   "PasswordMode",
-   "Format",
-   "EditFormat",
-   "ToolTip",
-   "MarkNegatives",
-   "Mask",
-   "MultiLine",
-   "ExtendedEdit",
-   "MinValue",
-   "MaxValue",
-   "FillFromFillingValue",
-   "FillValue",
-   "FillChecking",
-   "ChoiceFoldersAndItems",
-   "ChoiceParameterLinks",
-   "ChoiceParameters",
-   "QuickChoice",
-   "CreateOnInput",
-   "ChoiceForm",
-   "LinkByType",
-   "ChoiceHistoryOnInput"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local"
-    ]
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "Type": {
-    "names": "Type",
-    "shape": "type",
-    "shapes": [
-     "type"
-    ]
-   },
-   "PasswordMode": {
-    "names": "PasswordMode",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "PasswordMode",
-     "t": "false"
-    }
-   },
-   "Format": {
-    "names": "Format",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "local"
-    ],
-    "def": {
-     "n": "Format"
-    }
-   },
-   "EditFormat": {
-    "names": "EditFormat",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "EditFormat"
-    }
-   },
-   "ToolTip": {
-    "names": "ToolTip",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "local"
-    ],
-    "def": {
-     "n": "ToolTip"
-    }
-   },
-   "MarkNegatives": {
-    "names": "MarkNegatives",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "MarkNegatives",
-     "t": "false"
-    }
-   },
-   "Mask": {
-    "names": "Mask",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "text"
-    ],
-    "def": {
-     "n": "Mask"
-    }
-   },
-   "MultiLine": {
-    "names": "MultiLine",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "MultiLine",
-     "t": "false"
-    }
-   },
-   "ExtendedEdit": {
-    "names": "ExtendedEdit",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ExtendedEdit",
-     "t": "false"
-    }
-   },
-   "MinValue": {
-    "names": "MinValue",
-    "shape": "nil",
-    "shapes": [
-     "nil"
-    ],
-    "xa": [
-     [
-      "xsi:nil",
-      "true"
-     ]
-    ]
-   },
-   "MaxValue": {
-    "names": "MaxValue",
-    "shape": "nil",
-    "shapes": [
-     "nil"
-    ],
-    "xa": [
-     [
-      "xsi:nil",
-      "true"
-     ]
-    ]
-   },
-   "FillFromFillingValue": {
-    "names": "FillFromFillingValue",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "FillFromFillingValue",
-     "t": "false"
-    }
-   },
-   "FillValue": {
-    "names": "FillValue",
-    "shape": "nil",
-    "shapes": [
-     "nil",
-     "text"
-    ],
-    "xa": [
-     [
-      "xsi:nil",
-      "true"
-     ]
-    ]
-   },
-   "FillChecking": {
-    "names": "FillChecking",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "FillChecking",
-     "t": "DontCheck"
-    }
-   },
-   "ChoiceFoldersAndItems": {
-    "names": "ChoiceFoldersAndItems",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ChoiceFoldersAndItems",
-     "t": "Items"
-    }
-   },
-   "ChoiceParameterLinks": {
-    "names": "ChoiceParameterLinks",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "records"
-    ],
-    "itemName": "xr:Link",
-    "def": {
-     "n": "ChoiceParameterLinks"
-    }
-   },
-   "ChoiceParameters": {
-    "names": "ChoiceParameters",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "records"
-    ],
-    "itemName": "app:item",
-    "def": {
-     "n": "ChoiceParameters"
-    }
-   },
-   "QuickChoice": {
-    "names": "QuickChoice",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "QuickChoice",
-     "t": "Auto"
-    }
-   },
-   "CreateOnInput": {
-    "names": "CreateOnInput",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "CreateOnInput",
-     "t": "Auto"
-    }
-   },
-   "ChoiceForm": {
-    "names": "ChoiceForm",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "ChoiceForm"
-    }
-   },
-   "LinkByType": {
-    "names": "LinkByType",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "LinkByType"
-    }
-   },
-   "ChoiceHistoryOnInput": {
-    "names": "ChoiceHistoryOnInput",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ChoiceHistoryOnInput",
-     "t": "Auto"
-    }
-   }
-  },
-  "info": {
-   "none": 249
-  },
-  "edtKind": {},
-  "co": {
-   "none": 249
-  }
- },
- "ExternalReport.Attribute": {
-  "n": 237,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "Type",
-   "PasswordMode",
-   "Format",
-   "EditFormat",
-   "ToolTip",
-   "MarkNegatives",
-   "Mask",
-   "MultiLine",
-   "ExtendedEdit",
-   "MinValue",
-   "MaxValue",
-   "FillChecking",
-   "ChoiceFoldersAndItems",
-   "ChoiceParameterLinks",
-   "ChoiceParameters",
-   "QuickChoice",
-   "CreateOnInput",
-   "ChoiceForm",
-   "LinkByType",
-   "ChoiceHistoryOnInput"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local"
-    ]
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "Type": {
-    "names": "Type",
-    "shape": "type",
-    "shapes": [
-     "type",
-     "empty"
-    ]
-   },
-   "PasswordMode": {
-    "names": "PasswordMode",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "PasswordMode",
-     "t": "false"
-    }
-   },
-   "Format": {
-    "names": "Format",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "Format"
-    }
-   },
-   "EditFormat": {
-    "names": "EditFormat",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "EditFormat"
-    }
-   },
-   "ToolTip": {
-    "names": "ToolTip",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "local"
-    ],
-    "def": {
-     "n": "ToolTip"
-    }
-   },
-   "MarkNegatives": {
-    "names": "MarkNegatives",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "MarkNegatives",
-     "t": "false"
-    }
-   },
-   "Mask": {
-    "names": "Mask",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "Mask"
-    }
-   },
-   "MultiLine": {
-    "names": "MultiLine",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "MultiLine",
-     "t": "false"
-    }
-   },
-   "ExtendedEdit": {
-    "names": "ExtendedEdit",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ExtendedEdit",
-     "t": "false"
-    }
-   },
-   "MinValue": {
-    "names": "MinValue",
-    "shape": "nil",
-    "shapes": [
-     "nil"
-    ],
-    "xa": [
-     [
-      "xsi:nil",
-      "true"
-     ]
-    ]
-   },
-   "MaxValue": {
-    "names": "MaxValue",
-    "shape": "nil",
-    "shapes": [
-     "nil"
-    ],
-    "xa": [
-     [
-      "xsi:nil",
-      "true"
-     ]
-    ]
-   },
-   "FillChecking": {
-    "names": "FillChecking",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "FillChecking",
-     "t": "DontCheck"
-    }
-   },
-   "ChoiceFoldersAndItems": {
-    "names": "ChoiceFoldersAndItems",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ChoiceFoldersAndItems",
-     "t": "Items"
-    }
-   },
-   "ChoiceParameterLinks": {
-    "names": "ChoiceParameterLinks",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "ChoiceParameterLinks"
-    }
-   },
-   "ChoiceParameters": {
-    "names": "ChoiceParameters",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "ChoiceParameters"
-    }
-   },
-   "QuickChoice": {
-    "names": "QuickChoice",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "QuickChoice",
-     "t": "Auto"
-    }
-   },
-   "CreateOnInput": {
-    "names": "CreateOnInput",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "CreateOnInput",
-     "t": "Auto"
-    }
-   },
-   "ChoiceForm": {
-    "names": "ChoiceForm",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "ChoiceForm"
-    }
-   },
-   "LinkByType": {
-    "names": "LinkByType",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "LinkByType"
-    }
-   },
-   "ChoiceHistoryOnInput": {
-    "names": "ChoiceHistoryOnInput",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ChoiceHistoryOnInput",
-     "t": "Auto"
-    }
-   }
-  },
-  "info": {
-   "none": 237
-  },
-  "edtKind": {},
-  "co": {
-   "none": 237
-  }
- },
- "ExternalReport.TabularSection": {
-  "n": 28,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "ToolTip",
-   "FillChecking",
-   "StandardAttributes"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local"
-    ]
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "ToolTip": {
-    "names": "ToolTip",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "ToolTip"
-    }
-   },
-   "FillChecking": {
-    "names": "FillChecking",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "FillChecking",
-     "t": "DontCheck"
-    }
-   },
-   "StandardAttributes": {
-    "names": "StandardAttributes",
-    "shape": "records",
-    "shapes": [
-     "records"
-    ],
-    "itemName": "xr:StandardAttribute"
-   }
-  },
-  "childOrder": [
-   "Attribute"
-  ],
-  "giOrder": [
-   "TabularSection",
-   "TabularSectionRow"
-  ],
-  "info": {
-   "types": 28
-  },
-  "gi": {
-   "TabularSection": "ReportTabularSection|",
-   "TabularSectionRow": "ReportTabularSectionRow|"
-  },
-  "edtKind": {
-   "objectType": "TabularSection",
-   "rowType": "TabularSectionRow"
-  },
-  "co": {
-   "full": 28,
-   "kind:Attribute": "attributes"
-  }
- },
- "ExternalReport.TabularSection.Attribute": {
-  "n": 260,
-  "xmlOrder": [
-   "Name",
-   "Synonym",
-   "Comment",
-   "Type",
-   "PasswordMode",
-   "Format",
-   "EditFormat",
-   "ToolTip",
-   "MarkNegatives",
-   "Mask",
-   "MultiLine",
-   "ExtendedEdit",
-   "MinValue",
-   "MaxValue",
-   "FillFromFillingValue",
-   "FillValue",
-   "FillChecking",
-   "ChoiceFoldersAndItems",
-   "ChoiceParameterLinks",
-   "ChoiceParameters",
-   "QuickChoice",
-   "CreateOnInput",
-   "ChoiceForm",
-   "LinkByType",
-   "ChoiceHistoryOnInput"
-  ],
-  "props": {
-   "Name": {
-    "names": "Name",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ]
-   },
-   "Synonym": {
-    "names": "Synonym",
-    "shape": "local",
-    "shapes": [
-     "local"
-    ]
-   },
-   "Comment": {
-    "names": "Comment",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "Comment"
-    }
-   },
-   "Type": {
-    "names": "Type",
-    "shape": "type",
-    "shapes": [
-     "type"
-    ]
-   },
-   "PasswordMode": {
-    "names": "PasswordMode",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "PasswordMode",
-     "t": "false"
-    }
-   },
-   "Format": {
-    "names": "Format",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "Format"
-    }
-   },
-   "EditFormat": {
-    "names": "EditFormat",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "EditFormat"
-    }
-   },
-   "ToolTip": {
-    "names": "ToolTip",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "local"
-    ],
-    "def": {
-     "n": "ToolTip"
-    }
-   },
-   "MarkNegatives": {
-    "names": "MarkNegatives",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "MarkNegatives",
-     "t": "false"
-    }
-   },
-   "Mask": {
-    "names": "Mask",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "Mask"
-    }
-   },
-   "MultiLine": {
-    "names": "MultiLine",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "MultiLine",
-     "t": "false"
-    }
-   },
-   "ExtendedEdit": {
-    "names": "ExtendedEdit",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ExtendedEdit",
-     "t": "false"
-    }
-   },
-   "MinValue": {
-    "names": "MinValue",
-    "shape": "nil",
-    "shapes": [
-     "nil"
-    ],
-    "xa": [
-     [
-      "xsi:nil",
-      "true"
-     ]
-    ]
-   },
-   "MaxValue": {
-    "names": "MaxValue",
-    "shape": "nil",
-    "shapes": [
-     "nil"
-    ],
-    "xa": [
-     [
-      "xsi:nil",
-      "true"
-     ]
-    ]
-   },
-   "FillFromFillingValue": {
-    "names": "FillFromFillingValue",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "FillFromFillingValue",
-     "t": "false"
-    }
-   },
-   "FillValue": {
-    "names": "FillValue",
-    "shape": "nil",
-    "shapes": [
-     "nil",
-     "text"
-    ],
-    "xa": [
-     [
-      "xsi:nil",
-      "true"
-     ]
-    ]
-   },
-   "FillChecking": {
-    "names": "FillChecking",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "FillChecking",
-     "t": "DontCheck"
-    }
-   },
-   "ChoiceFoldersAndItems": {
-    "names": "ChoiceFoldersAndItems",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ChoiceFoldersAndItems",
-     "t": "Items"
-    }
-   },
-   "ChoiceParameterLinks": {
-    "names": "ChoiceParameterLinks",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "records"
-    ],
-    "itemName": "xr:Link",
-    "def": {
-     "n": "ChoiceParameterLinks"
-    }
-   },
-   "ChoiceParameters": {
-    "names": "ChoiceParameters",
-    "shape": "empty",
-    "shapes": [
-     "empty",
-     "records"
-    ],
-    "itemName": "app:item",
-    "def": {
-     "n": "ChoiceParameters"
-    }
-   },
-   "QuickChoice": {
-    "names": "QuickChoice",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "QuickChoice",
-     "t": "Auto"
-    }
-   },
-   "CreateOnInput": {
-    "names": "CreateOnInput",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "CreateOnInput",
-     "t": "Auto"
-    }
-   },
-   "ChoiceForm": {
-    "names": "ChoiceForm",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "ChoiceForm"
-    }
-   },
-   "LinkByType": {
-    "names": "LinkByType",
-    "shape": "empty",
-    "shapes": [
-     "empty"
-    ],
-    "def": {
-     "n": "LinkByType"
-    }
-   },
-   "ChoiceHistoryOnInput": {
-    "names": "ChoiceHistoryOnInput",
-    "shape": "text",
-    "shapes": [
-     "text"
-    ],
-    "def": {
-     "n": "ChoiceHistoryOnInput",
-     "t": "Auto"
-    }
-   }
-  },
-  "info": {
-   "none": 260
-  },
-  "edtKind": {},
-  "co": {
-   "none": 260
   }
  }
 }
