@@ -9,6 +9,7 @@
 			<CommonPicture>Marker</CommonPicture>
 			<CommonAttribute>Note</CommonAttribute>
 			<Enum>Delivery</Enum>
+			<Catalog>Product</Catalog>
 			<Document>Order</Document>
 		</ChildObjects>
 	</Configuration>

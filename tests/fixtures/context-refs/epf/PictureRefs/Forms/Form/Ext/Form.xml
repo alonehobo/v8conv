@@ -15,6 +15,11 @@
 			<ContextMenu name="TextContextMenu" id="3"/>
 			<ExtendedTooltip name="TextExtendedTooltip" id="4"/>
 		</InputField>
+		<InputField name="ItemArticle" id="6">
+			<DataPath>Объект.Item.Article</DataPath>
+			<ContextMenu name="ItemArticleContextMenu" id="7"/>
+			<ExtendedTooltip name="ItemArticleExtendedTooltip" id="8"/>
+		</InputField>
 	</ChildItems>
 	<Attributes>
 		<Attribute name="Объект" id="1">

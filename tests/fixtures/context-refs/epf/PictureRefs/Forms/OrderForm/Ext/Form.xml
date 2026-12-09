@@ -33,6 +33,16 @@
 			<ContextMenu name="DeliveryContextMenu" id="8"/>
 			<ExtendedTooltip name="DeliveryExtendedTooltip" id="9"/>
 		</InputField>
+		<InputField name="ProductArticle" id="10">
+			<DataPath>Объект.Product.Article</DataPath>
+			<ContextMenu name="ProductArticleContextMenu" id="11"/>
+			<ExtendedTooltip name="ProductArticleExtendedTooltip" id="12"/>
+		</InputField>
+		<InputField name="ProductCode" id="13">
+			<DataPath>Объект.Product.Code</DataPath>
+			<ContextMenu name="ProductCodeContextMenu" id="14"/>
+			<ExtendedTooltip name="ProductCodeExtendedTooltip" id="15"/>
+		</InputField>
 	</ChildItems>
 	<Attributes>
 		<Attribute name="Объект" id="1">

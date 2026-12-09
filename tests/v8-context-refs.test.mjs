@@ -15,7 +15,7 @@ function v8conv(args) {
   return spawnSync(process.execPath, [path.join(root, 'tools', 'v8conv.mjs'), ...args], { encoding: 'utf8' });
 }
 
-test('pack with --context resolves what a form names of the configuration: pictures, style items, members, enumeration values', () => {
+test('pack with --context resolves what a form names of the configuration: pictures, style items, members, references, enumeration values', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v8conv-context-pictures-'));
   try {
     const epf = path.join(dir, 'PictureRefs.epf'), notes = path.join(dir, 'notes.txt'), dump = path.join(dir, 'dump');
@@ -38,6 +38,12 @@ test('pack with --context resolves what a form names of the configuration: pictu
     assert.match(order, /<DataPath>1\/0:4e2d9b71-0c58-4f3a-9d16-a7b3c5e81f20<\/DataPath>/);
     assert.match(order, /xr:DesignTimeRef">9b5c2e17-4d83-4a6f-b021-3e8d7c6f5a94\.c3f81a6e-5d02-4b97-a4e3-1f6b9d20c845</);
     assert.doesNotMatch(order, /AutoTime|UsePostingMode|RepostOnWrite/);
+
+    // a path through a reference attribute goes on in the object it refers to: its attribute by id, a standard one by its code,
+    // from the configuration's document (Объект.Product.Article) and from the processor's own attribute (Объект.Item.Article)
+    assert.match(order, /<DataPath>1\/0:2c58e9b0-7f13-4a6d-81e4-d0b7a3f9c562\/0:f7a04c2e-916b-4d85-b3e0-5c8d2a1f6e97<\/DataPath>/);
+    assert.match(order, /<DataPath>1\/0:2c58e9b0-7f13-4a6d-81e4-d0b7a3f9c562\/-2<\/DataPath>/);
+    assert.match(form, /<DataPath>1\/0:93d1b6f0-4e27-4c8a-a5f3-0b6e8d2c7a19\/0:f7a04c2e-916b-4d85-b3e0-5c8d2a1f6e97<\/DataPath>/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -48,7 +54,7 @@ test('without the context the same export is incomplete', () => {
   try {
     const packed = v8conv(['pack', path.join(fixture, 'epf'), path.join(dir, 'x.epf'), '--format=83', '--require-complete']);
     assert.notEqual(packed.status, 0);
-    assert.match(packed.stdout + packed.stderr, /style:HeaderAccent \(замечаний: \d+\)/);
+    assert.match(packed.stdout + packed.stderr, /OWN_PACK_INCOMPLETE: .* \(замечаний: \d+\)/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
