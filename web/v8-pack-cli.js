@@ -109,6 +109,13 @@ function deflateRawAsync(b) {
 }
 function skipped(f) { return /^\.git/.test(f) || /(^|\/)\.git(\/|$)/.test(f) || f === 'README.md'; }
 
+/* A file's name as the export's XML names it (NFC) → its name on disk: macOS keeps names in NFD as they were
+ * copied (й, ё decomposed), the XML refers to them composed. */
+var onDisk = new Map();
+function exportPath(dir, f) {
+    var p = path.join(dir, f);
+    return onDisk.get(path.resolve(p)) || p;
+}
 function walk(dir, base, out) {
     base = base || dir; out = out || [];
     fs.readdirSync(dir, { withFileTypes: true }).forEach(function (e) {
@@ -116,7 +123,11 @@ function walk(dir, base, out) {
         if (dir === base && e.name.toLowerCase() === '.bsledit') return;
         var p = path.join(dir, e.name);
         if (e.isDirectory()) walk(p, base, out);
-        else out.push(path.relative(base, p).split(path.sep).join('/'));
+        else {
+            var rel = path.relative(base, p).split(path.sep).join('/'), nfc = rel.normalize('NFC');
+            if (nfc !== rel) onDisk.set(path.resolve(base, nfc), path.resolve(p));
+            out.push(nfc);
+        }
     });
     return out;
 }
@@ -129,7 +140,7 @@ function externalNames(dir, rootXml) {
     return names;
 }
 /* a file of an export as the build takes it: text by its extension, bytes otherwise (also read so by web/v8-template-pool.js) */
-function readExportFile(dir, f) { return fs.readFileSync(path.join(dir, f), TEXT.test(f) ? 'utf8' : null); }
+function readExportFile(dir, f) { return fs.readFileSync(exportPath(dir, f), TEXT.test(f) ? 'utf8' : null); }
 /* Platform dumps have CRLF. A detached snapshot describes the original LF positions. */
 function restoreModuleLineEndings(name, data, endings) {
     if (!endings) return data;
@@ -155,13 +166,13 @@ function lazyTree(dir, proof, selectedNames, moduleLineEndings) {
         }
         var endings = moduleLineEndings && Object.hasOwn(moduleLineEndings, f) && moduleLineEndings[f];
         if (!proof) return restoreModuleLineEndings(f, readExportFile(dir, f), endings);
-        var data = fs.readFileSync(path.join(dir, f));
+        var data = fs.readFileSync(exportPath(dir, f));
         if (crypto.createHash('sha256').update(data).digest('hex') !== proof.files[f]) mismatch(f);
         unverified.delete(f);
         return TEXT.test(f) ? restoreModuleLineEndings(f, data.toString('utf8'), endings) : data;
     }
     function verifyFile(name, chunk) {
-        var fd = fs.openSync(path.join(dir, name), 'r'), hash = crypto.createHash('sha256');
+        var fd = fs.openSync(exportPath(dir, name), 'r'), hash = crypto.createHash('sha256');
         try {
             for (var count; (count = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0;) hash.update(chunk.subarray(0, count));
         } finally { fs.closeSync(fd); }

@@ -18,8 +18,11 @@ function v8conv(args) {
 test('pack with --context resolves what a form names of the configuration: pictures, style items, members, references, enumeration values', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v8conv-context-pictures-'));
   try {
-    const epf = path.join(dir, 'PictureRefs.epf'), notes = path.join(dir, 'notes.txt'), dump = path.join(dir, 'dump');
-    const packed = v8conv(['pack', path.join(fixture, 'epf'), epf, '--format=83', '--context=' + path.join(fixture, 'config'),
+    const epf = path.join(dir, 'PictureRefs.epf'), notes = path.join(dir, 'notes.txt'), dump = path.join(dir, 'dump'), src = path.join(dir, 'src');
+    fs.cpSync(path.join(fixture, 'epf'), src, { recursive: true });
+    const items = path.join(src, 'PictureRefs', 'Forms', 'Form', 'Ext', 'Form', 'Items');
+    fs.renameSync(path.join(items, 'Йод'), path.join(items, 'Йод'.normalize('NFD')));
+    const packed = v8conv(['pack', src, epf, '--format=83', '--context=' + path.join(fixture, 'config'),
       '--require-complete', '--notes=' + notes]);
     assert.equal(packed.status, 0, packed.stdout + packed.stderr);
     assert.equal(fs.existsSync(notes) ? fs.readFileSync(notes, 'utf8').trim() : '', '');
@@ -30,6 +33,13 @@ test('pack with --context resolves what a form names of the configuration: pictu
     assert.match(form, new RegExp(`<ChoiceButtonPicture>\\s*<xr:Ref>0:${PICTURE}</xr:Ref>`));
     assert.match(form, new RegExp(`<Picture>\\s*<xr:Ref>0:${PICTURE}</xr:Ref>`));
     assert.match(form, new RegExp(`<TitleTextColor>0:${STYLE}</TitleTextColor>`));
+
+    // as ibcmd 8.3.24 reads a form written by hand: a button without its type on the form is a usual one, the form's events
+    // go by their ids, the group's default arrangement is no loss, and a picture file named in NFD is found
+    assert.match(form, /<Button name="MarkButton" id="22">\s*<Type>UsualButton<\/Type>/);
+    assert.ok(form.indexOf('<Event name="OnOpen">') < form.indexOf('<Event name="OnCreateAtServer">'), form);
+    assert.match(form, /<PictureDecoration name="Йод" id="24">\s*<Picture>\s*<xr:Abs>Picture\.png<\/xr:Abs>/);
+    assert.ok(fs.existsSync(path.join(dump, 'PictureRefs', 'Forms', 'Form', 'Ext', 'Form', 'Items', 'Йод', 'Picture.png')));
 
     // a form over the configuration's document: its attribute and a common attribute by id, an enumeration value of a choice list
     // by its type and value, and no posting properties (ibcmd drops them in an external object's form)

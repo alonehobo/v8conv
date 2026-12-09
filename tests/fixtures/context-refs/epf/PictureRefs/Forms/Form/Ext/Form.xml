@@ -3,7 +3,29 @@
 	<AutoCommandBar name="FormКоманднаяПанель" id="-1">
 		<Autofill>true</Autofill>
 	</AutoCommandBar>
+	<Events>
+		<Event name="OnCreateAtServer">OnCreateAtServer</Event>
+		<Event name="OnOpen">OnOpen</Event>
+	</Events>
 	<ChildItems>
+		<UsualGroup name="Row" id="20">
+			<Group>HorizontalIfPossible</Group>
+			<ExtendedTooltip name="RowExtendedTooltip" id="21"/>
+			<ChildItems>
+				<Button name="MarkButton" id="22">
+					<CommandName>Form.Command.Mark</CommandName>
+					<ExtendedTooltip name="MarkButtonExtendedTooltip" id="23"/>
+				</Button>
+				<PictureDecoration name="Йод" id="24">
+					<Picture>
+						<xr:Abs>Picture.png</xr:Abs>
+						<xr:LoadTransparent>false</xr:LoadTransparent>
+					</Picture>
+					<ContextMenu name="ЙодContextMenu" id="25"/>
+					<ExtendedTooltip name="ЙодExtendedTooltip" id="26"/>
+				</PictureDecoration>
+			</ChildItems>
+		</UsualGroup>
 		<InputField name="Text" id="2">
 			<DataPath>Text</DataPath>
 			<TitleTextColor>style:HeaderAccent</TitleTextColor>

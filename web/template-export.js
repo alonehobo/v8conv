@@ -575,10 +575,8 @@ function writeSheet(doc, options, xml, rowRanges, base, chartIds) {
             if (!stored && options.readEmbeddedObject) stored = options.readEmbeddedObject(embeddedId);
             embedded = stored && TX && TX.embeddedObjectRecord(stored);
             if (stored && !embedded) throw new Error('Экспорт MXL: некорректный встроенный объект ' + embeddedId);
-            if (!embedded) {
-                type = 5;
-                if (options.note) options.note('рисунок-объект ' + embeddedId + ' без содержимого записан пустой картинкой');
-            }
+            /* an object with no content (an export holds none: ibcmd 8.3.24 keeps the frame with an empty class, {…,4,…,NIL,0}) */
+            if (!embedded) embedded = null;
         }
         var c={kids:[],name:'c'};
         ['parameter','detailParameter'].forEach(function(k){if(child(n,k))c.kids.push(child(n,k));});
@@ -588,7 +586,7 @@ function writeSheet(doc, options, xml, rowRanges, base, chartIds) {
         var dv=child(n,'detailValue');if(dv)c.kids.push(Object.assign({},dv,{name:'d'}));
         put(c,'f',num(n,'formatIndex'));
         var a=[cell(c),type,num(n,'beginColumn'),num(n,'beginRow'),num(n,'beginColumnOffset'),num(n,'beginRowOffset'),num(n,'endColumn'),num(n,'endRow'),num(n,'endColumnOffset'),num(n,'endRowOffset'),num(n,'id')];
-        if (type === 4) a.push(atom(TX.EMBEDDED_OBJECT_CLASS), { atom: embedded });
+        if (type === 4) a.push.apply(a, embedded ? [atom(TX.EMBEDDED_OBJECT_CLASS), { atom: embedded }] : [atom('00000000-0000-0000-0000-000000000000')]);
         if(type===5)a.push(num(n,'pictureIndex'),pictureSize(text(n,'pictureSize','Stretch')));
         if(type===8){var ds=children(n,'nestedDrawing');a.push(ds.length);ds.forEach(function(d){a.push(drawing(d));});}
         if(type===10){

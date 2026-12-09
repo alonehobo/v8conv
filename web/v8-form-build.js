@@ -251,7 +251,25 @@ function eventsBlock(el, ctx, owner, tag) {
         tail.push(u, '0', '1');
     });
     out[0] = String((out.length - 1) / 2);
+    /* the platform keeps a form's own events by their ids (every form ibcmd 8.3.24 wrote: 13 of 13); an export written by hand may list them otherwise */
+    if (owner === 'Form' && !tag) {
+        var pairs = [];
+        for (var i = 1; i < out.length; i += 2) pairs.push([out[i], out[i + 1]]);
+        pairs.sort(function (x, y) { return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0; });
+        out = [String(pairs.length)].concat([].concat.apply([], pairs));
+        tail = [];
+        pairs.forEach(function (pr) { tail.push(pr[0], '0', '1'); });
+    }
     return out.concat(['1', '0'], tail);
+}
+/* a button the export leaves without its type: on the form a usual button, in a command bar or a menu the bar's button
+ * (ibcmd 8.3.24 reads a form written by hand so) */
+var BAR_TAGS = { AutoCommandBar: 1, CommandBar: 1, ContextMenu: 1, Popup: 1, ButtonGroup: 1, SearchStringAddition: 1, ViewStatusAddition: 1, SearchControlAddition: 1 };
+function implicitButtonTypes(el, inBar) {
+    (el.kids || []).forEach(function (k) {
+        if (k.tag === 'Button' && !kid(k, 'Type') && !inBar) k.kids.unshift({ name: 'Type', tag: 'Type', attrs: {}, kids: [], text: 'UsualButton' });
+        implicitButtonTypes(k, inBar || !!BAR_TAGS[k.tag]);
+    });
 }
 /* an adopted form's events (the reverse of the export's borrowedEvents): {n, (event, "before or instead")×n, 1, 0,
  * (event, 0 | 2 instead, 1 | 2, "after", 1)×n} */
@@ -2962,6 +2980,7 @@ function buildForm(xml, opts) {
     var doc = parsed || opts.parseXml(xml);
     var form = doc && doc.tag === 'Form' ? doc : doc && kid(doc, 'Form');
     if (!form) return { notes: ['не форма'], tree: null, text: null };
+    implicitButtonTypes(form, false);
     var sourceSchema = /^2\.(\d+)$/.exec(form.attrs.version || '');
     ctx.sourceSchemaMinor = sourceSchema ? Number(sourceSchema[1]) : Infinity;
     var hasMainAttribute = hasMainFormAttribute(form);

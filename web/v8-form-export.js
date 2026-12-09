@@ -2417,7 +2417,9 @@ var VERSION_NEVER = {
 };
 var V85_BWA ={ HorizontalLines: 'zero', VerticalLines: 'zero', UseAlternationRowColor: 'base' };
 var EXTRA_VALUES = { Table: { RowSelectionMode: { '2': 'Cell' } }, ViewStatusAddition: { HorizontalLocation: { '0': 'Left' } },
-    Button: { PictureLocation: { '3': 'Top' } }, Page: { ShowTitle: { '1': 'true' } }, UsualGroup: { ShowTitle: { '1': 'true' } } };
+    Button: { PictureLocation: { '3': 'Top' } }, Page: { ShowTitle: { '1': 'true' } },
+    /* a group's default arrangement written out (8.3 does not write it: an export made by hand or by a newer platform) */
+    UsualGroup: { ShowTitle: { '1': 'true' }, Group: { '2': 'HorizontalIfPossible' } } };
 /* 8.5 keeps a property never set apart from its default: this value of the cell, and no tag is written (a file 8.5 made itself has them, one it converted has the defaults) */
 var V85_UNSET = { 'Form.WindowOpeningMode': { end: 8, value: '3' }, 'Form.Group': { end: 5, value: '4' }, 'Page.ScrollOnCompress': { path: [20, 21], value: '2' }, 'Table.RowSelectionMode': { path: [108], value: '2' }, 'UsualGroup.Representation': { path: [20, 35], value: '4' }, 'UsualGroup.Group': { path: [20, 36], value: '4' }, 'Page.Group': { path: [20, 20], value: '4' } };
 var V85_DEFAULTS ={ Form: { WindowOpeningMode: 'DontBlock', Group: 'Vertical' }, UsualGroup: { Group: 'HorizontalIfPossible', Representation: 'WeakSeparation' }, Page: { Group: 'Vertical', ScrollOnCompress: 'false' }, Table: { RowSelectionMode: 'Cell' } };
