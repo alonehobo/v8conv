@@ -1129,9 +1129,18 @@ function buildExternal(files, opts) {
         var source = files[base + 'Forms/' + formName + '.xml'];
         return source == null ? null : parseXml(asText(source))?.kids[0];
     }
+    /* a common picture, a style item and a palette colour of the configuration by name, as the context knows them */
+    function contextId(kindName) { return MC ? MC.idOfName(opts.context, kindName) || undefined : undefined; }
+    var namedIds = MC ? {
+        pictureId: function (n) { return contextId('CommonPicture.' + n); },
+        styleId: function (n) { return contextId('StyleItem.' + n); },
+        paletteId: function (n) { return contextId('PaletteColor.' + n); }
+    } : {};
     var lineReferences = {
         members: members,
         types: own,
+        commonPictureId: namedIds.pictureId,
+        styleId: namedIds.styleId,
         form: function (reference) {
             if (!reference) return NIL;
             if (/^[0-9a-f-]{36}$/.test(reference)) return reference;
@@ -1230,6 +1239,7 @@ function buildExternal(files, opts) {
                 pattern: function (el, note) { return pattern(el, own, note); },
                 tableType: function (n) { return tableTypes[n] || null; },
                 memberId: function (n, parent) { var q = parent && byName['TabularSection.' + parent + '.Attribute.' + n]; return q || memberIds[n]; },
+                pictureId: namedIds.pictureId, styleId: namedIds.styleId, paletteId: namedIds.paletteId,
                 file: function (rel) { var b = files[fdir + 'Form/' + rel]; return b != null ? asBytes(b) : null; }
             });
             built.notes.forEach(function (m) { notes.push('Форма ' + fname + ': ' + m); });

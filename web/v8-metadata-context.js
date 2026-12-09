@@ -185,8 +185,35 @@ function wantedOfTexts(texts) {
             var owner = ownerOfType(m[1] + '.' + m[2]);
             if (owner && owner.kind !== 'ExternalDataProcessor' && owner.kind !== 'ExternalReport') out.add(owner.kind + '.' + unescape(owner.name));
         }
+        /* a form names a common picture, a style item and a palette colour of the configuration by name, not by a type:
+         * CommonPicture.X (in <xr:Ref> or ref="…"), style:X and pal:X (a standard one is no file of the export: harmless) */
+        NAMED.forEach(function (n) {
+            n.re.lastIndex = 0;
+            while ((m = n.re.exec(t))) out.add(n.kind + '.' + unescape(m[1]));
+        });
     });
     return out;
+}
+var NAMED = [
+    { kind: 'CommonPicture', re: /\bCommonPicture\.([^\s<>"'.,;:()\[\]{}]+)/g },
+    { kind: 'StyleItem', re: /\bstyle:([^\s<>"'.,;:()\[\]{}]+)/g },
+    { kind: 'PaletteColor', re: /\bpal:([^\s<>"'.,;:()\[\]{}]+)/g }
+];
+
+/* 'CommonPicture.X' → the object's id in the context; null when the context has none or two of that name */
+function idOfName(index, full) {
+    if (!index) return null;
+    if (!index._ids) {
+        var ids = Object.create(null), twice = Object.create(null);
+        Object.keys(index.objects).forEach(function (id) {
+            var o = index.objects[id], n = o.kind + '.' + o.name;
+            if (ids[n] && ids[n] !== id) twice[n] = true;
+            ids[n] = id;
+        });
+        Object.keys(twice).forEach(function (n) { delete ids[n]; });
+        Object.defineProperty(index, '_ids', { value: ids, enumerable: false });
+    }
+    return index._ids[full] || null;
 }
 /* the objects of the configuration a binary refers to, from its copyinfo: {id,id,n,{class,"Name"}} → 'Kind.Name#id' */
 function wantedOfCopyinfo(text) {
@@ -286,7 +313,7 @@ function copyEntries(index, usedIds) {
     return { objects: objects, types: types };
 }
 
-var api = { fromExport: fromExport, fromPrepared: fromPrepared, merge: merge, typeIdOf: typeIdOf, typeNameOf: typeNameOf,
+var api = { fromExport: fromExport, fromPrepared: fromPrepared, merge: merge, typeIdOf: typeIdOf, typeNameOf: typeNameOf, idOfName: idOfName,
     typeMap: typeMap, copyEntries: copyEntries, wantedOfTexts: wantedOfTexts, wantedOfCopyinfo: wantedOfCopyinfo, ownerOfType: ownerOfType, classOf: classOf, DIRS: DIRS };
 root.V8MetadataContext = api;
 if (typeof module === 'object' && module && module.exports) module.exports = api;

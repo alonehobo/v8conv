@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const fixture = path.join(root, 'tests', 'fixtures', 'context-pictures');
+const PICTURE = '2b7e4c1a-9d3f-4e58-a6b0-71c5d2e8f904';
+const STYLE = '8c3a5f27-1e64-4b9d-b0f2-6d7e9a1c4b58';
+
+function v8conv(args) {
+  return spawnSync(process.execPath, [path.join(root, 'tools', 'v8conv.mjs'), ...args], { encoding: 'utf8' });
+}
+
+test('pack with --context resolves a form\'s common pictures and style items of the configuration', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v8conv-context-pictures-'));
+  try {
+    const epf = path.join(dir, 'PictureRefs.epf'), notes = path.join(dir, 'notes.txt'), dump = path.join(dir, 'dump');
+    const packed = v8conv(['pack', path.join(fixture, 'epf'), epf, '--format=83', '--context=' + path.join(fixture, 'config'),
+      '--require-complete', '--notes=' + notes]);
+    assert.equal(packed.status, 0, packed.stdout + packed.stderr);
+    assert.equal(fs.existsSync(notes) ? fs.readFileSync(notes, 'utf8').trim() : '', '');
+
+    // the binary keeps them by id: unpacked without the context they come back as 0:<id>
+    assert.equal(v8conv(['unpack', epf, dump]).status, 0);
+    const form = fs.readFileSync(path.join(dump, 'PictureRefs', 'Forms', 'Form', 'Ext', 'Form.xml'), 'utf8');
+    assert.match(form, new RegExp(`<ChoiceButtonPicture>\\s*<xr:Ref>0:${PICTURE}</xr:Ref>`));
+    assert.match(form, new RegExp(`<Picture>\\s*<xr:Ref>0:${PICTURE}</xr:Ref>`));
+    assert.match(form, new RegExp(`<TitleTextColor>0:${STYLE}</TitleTextColor>`));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('without the context the same export is incomplete', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v8conv-context-pictures-'));
+  try {
+    const packed = v8conv(['pack', path.join(fixture, 'epf'), path.join(dir, 'x.epf'), '--format=83', '--require-complete']);
+    assert.notEqual(packed.status, 0);
+    assert.match(packed.stdout + packed.stderr, /style:HeaderAccent \(замечаний: 3\)/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
