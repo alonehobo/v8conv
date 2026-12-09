@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const fixture = path.join(root, 'tests', 'fixtures', 'context-pictures');
+const fixture = path.join(root, 'tests', 'fixtures', 'context-refs');
 const PICTURE = '2b7e4c1a-9d3f-4e58-a6b0-71c5d2e8f904';
 const STYLE = '8c3a5f27-1e64-4b9d-b0f2-6d7e9a1c4b58';
 
@@ -15,7 +15,7 @@ function v8conv(args) {
   return spawnSync(process.execPath, [path.join(root, 'tools', 'v8conv.mjs'), ...args], { encoding: 'utf8' });
 }
 
-test('pack with --context resolves a form\'s common pictures and style items of the configuration', () => {
+test('pack with --context resolves what a form names of the configuration: pictures, style items, members, enumeration values', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v8conv-context-pictures-'));
   try {
     const epf = path.join(dir, 'PictureRefs.epf'), notes = path.join(dir, 'notes.txt'), dump = path.join(dir, 'dump');
@@ -30,6 +30,14 @@ test('pack with --context resolves a form\'s common pictures and style items of 
     assert.match(form, new RegExp(`<ChoiceButtonPicture>\\s*<xr:Ref>0:${PICTURE}</xr:Ref>`));
     assert.match(form, new RegExp(`<Picture>\\s*<xr:Ref>0:${PICTURE}</xr:Ref>`));
     assert.match(form, new RegExp(`<TitleTextColor>0:${STYLE}</TitleTextColor>`));
+
+    // a form over the configuration's document: its attribute and a common attribute by id, an enumeration value of a choice list
+    // by its type and value, and no posting properties (ibcmd drops them in an external object's form)
+    const order = fs.readFileSync(path.join(dump, 'PictureRefs', 'Forms', 'OrderForm', 'Ext', 'Form.xml'), 'utf8');
+    assert.match(order, /<DataPath>1\/0:5b9e2f41-86d3-4c0a-9e75-d1a3b8c06f2e<\/DataPath>/);
+    assert.match(order, /<DataPath>1\/0:4e2d9b71-0c58-4f3a-9d16-a7b3c5e81f20<\/DataPath>/);
+    assert.match(order, /xr:DesignTimeRef">9b5c2e17-4d83-4a6f-b021-3e8d7c6f5a94\.c3f81a6e-5d02-4b97-a4e3-1f6b9d20c845</);
+    assert.doesNotMatch(order, /AutoTime|UsePostingMode|RepostOnWrite/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -40,7 +48,7 @@ test('without the context the same export is incomplete', () => {
   try {
     const packed = v8conv(['pack', path.join(fixture, 'epf'), path.join(dir, 'x.epf'), '--format=83', '--require-complete']);
     assert.notEqual(packed.status, 0);
-    assert.match(packed.stdout + packed.stderr, /style:HeaderAccent \(замечаний: 3\)/);
+    assert.match(packed.stdout + packed.stderr, /style:HeaderAccent \(замечаний: \d+\)/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

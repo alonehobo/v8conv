@@ -158,6 +158,9 @@ function fromExport(read, label, only) {
             var hash = key.indexOf('#'), id = hash > 0 ? key.slice(hash + 1).toLowerCase() : '', k = hash > 0 ? key.slice(0, hash) : key, dot = k.indexOf('.');
             if (dot > 0) scan(k.slice(0, dot), k.slice(dot + 1), UUID.test(id) ? id : '');
         });
+        /* the common attributes are members of every object a file may name by a path (Объект.Комментарий): a few files, all read */
+        var cfgText = asText(read('Configuration.xml')), ca = /<CommonAttribute>([^<]+)<\/CommonAttribute>/g, c;
+        while (cfgText && (c = ca.exec(cfgText))) if (!only.has('CommonAttribute.' + unescape(c[1].trim()))) scan('CommonAttribute', unescape(c[1].trim()), '');
         return index;
     }
     var cfg = asText(read('Configuration.xml'));
@@ -187,6 +190,8 @@ function wantedOfTexts(texts) {
         }
         /* a form names a common picture, a style item and a palette colour of the configuration by name, not by a type:
          * CommonPicture.X (in <xr:Ref> or ref="…"), style:X and pal:X (a standard one is no file of the export: harmless) */
+        NAMED_OBJECTS.lastIndex = 0;
+        while ((m = NAMED_OBJECTS.exec(t))) if (DIRS[m[1]]) out.add(m[1] + '.' + unescape(m[2]));
         NAMED.forEach(function (n) {
             n.re.lastIndex = 0;
             while ((m = n.re.exec(t))) out.add(n.kind + '.' + unescape(m[1]));
@@ -197,18 +202,27 @@ function wantedOfTexts(texts) {
 var NAMED = [
     { kind: 'CommonPicture', re: /\bCommonPicture\.([^\s<>"'.,;:()\[\]{}]+)/g },
     { kind: 'StyleItem', re: /\bstyle:([^\s<>"'.,;:()\[\]{}]+)/g },
-    { kind: 'PaletteColor', re: /\bpal:([^\s<>"'.,;:()\[\]{}]+)/g }
+    { kind: 'PaletteColor', re: /\bpal:([^\s<>"'.,;:()\[\]{}]+)/g },
+    /* a role of an item's UserVisible: <xr:Value name="Role.X"> */
+    { kind: 'Role', re: /\bname="Role\.([^\s<>"'.,;:()\[\]{}]+)"/g },
+    /* a functional option of an attribute or a command: <FunctionalOptions><Item>FunctionalOption.X</Item> */
+    { kind: 'FunctionalOption', re: /\bFunctionalOption\.([^\s<>"'.,;:()\[\]{}]+)/g }
 ];
+/* a value of the configuration by name (xr:DesignTimeRef: Enum.X.EnumValue.Y) and a dynamic list's main table (Document.X) */
+var NAMED_OBJECTS = /(?:xr:DesignTimeRef"\s*>|<MainTable>)([A-Z][A-Za-z]+)\.([^\s<>"'.,;:()\[\]{}]+)/g;
 
-/* 'CommonPicture.X' → the object's id in the context; null when the context has none or two of that name */
+/* 'CommonPicture.X', 'Document.X.Attribute.Y', 'Enum.X.EnumValue.Y' → its id in the context; null when the context has none or two of that name */
 function idOfName(index, full) {
     if (!index) return null;
     if (!index._ids) {
         var ids = Object.create(null), twice = Object.create(null);
-        Object.keys(index.objects).forEach(function (id) {
-            var o = index.objects[id], n = o.kind + '.' + o.name;
-            if (ids[n] && ids[n] !== id) twice[n] = true;
-            ids[n] = id;
+        /* the objects and their members (Document.X.Attribute.Y, Enum.X.EnumValue.Y), then the predefined items (Catalog.X.Y) */
+        [index.names, index.predefined].forEach(function (map) {
+            Object.keys(map || {}).forEach(function (id) {
+                var n = map[id];
+                if (ids[n] && ids[n] !== id) twice[n] = true;
+                ids[n] = id;
+            });
         });
         Object.keys(twice).forEach(function (n) { delete ids[n]; });
         Object.defineProperty(index, '_ids', { value: ids, enumerable: false });

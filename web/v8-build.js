@@ -1134,8 +1134,40 @@ function buildExternal(files, opts) {
     var namedIds = MC ? {
         pictureId: function (n) { return contextId('CommonPicture.' + n); },
         styleId: function (n) { return contextId('StyleItem.' + n); },
-        paletteId: function (n) { return contextId('PaletteColor.' + n); }
+        paletteId: function (n) { return contextId('PaletteColor.' + n); },
+        refId: function (n) { return contextId(n); },
+        designRef: function (n) {
+            /* Enum.X.EnumValue.Y, Catalog.X.Y (a predefined item), Catalog.X.EmptyRef: the type of the reference and the value */
+            var parts = String(n).trim().split('.'), typeId = parts.length > 2 && own['cfg:' + parts[0] + 'Ref.' + parts[1]];
+            var valueId = parts[parts.length - 1] === 'EmptyRef' ? NIL : contextId(parts.join('.'));
+            return typeId && valueId ? [typeId, valueId] : null;
+        }
     } : {};
+    /* the configuration's object a type of the form names: 'cfg:DocumentObject.X' → 'Document.X' */
+    function contextOwner(type) {
+        var owner = MC && type && MC.ownerOfType(String(type).replace(/^cfg:/, ''));
+        return owner && owner.kind !== 'ExternalDataProcessor' && owner.kind !== 'ExternalReport' ? owner.kind + '.' + owner.name : null;
+    }
+    /* a member of the configuration's object through its tabular sections (Объект.Товары.Номенклатура); a standard attribute by its code */
+    function contextMember(type, chain, n) {
+        var cur = contextOwner(type);
+        if (!cur) return undefined;
+        for (var i = 0; i < chain.length; i++) {
+            if (!contextId(cur + '.TabularSection.' + chain[i])) return undefined;
+            cur = cur + '.TabularSection.' + chain[i];
+        }
+        var found;
+        ['Attribute', 'Dimension', 'Resource', 'AddressingAttribute', 'AccountingFlag', 'TabularSection'].some(function (k) { return (found = contextId(cur + '.' + k + '.' + n)); });
+        /* a common attribute of the object (Объект.Комментарий) */
+        if (!found && !chain.length) found = contextId('CommonAttribute.' + n);
+        return found || undefined;
+    }
+    function contextStandardCode(n, type) {
+        var owner = contextOwner(type), R = owner && (root.V8CfRules || (typeof require === 'function' ? (function () { try { return require('./v8-cf-rules.js'); } catch (e) { return null; } })() : null));
+        var codes = R && ((R.bag || {}).codes || {})[owner.split('.')[0]] || {};
+        var code = Object.keys(codes).find(function (k) { return /^\{-\d+\}$/.test(k) && codes[k] === n; });
+        return code ? code.slice(1, -1) : null;
+    }
     var lineReferences = {
         members: members,
         types: own,
@@ -1238,8 +1270,13 @@ function buildExternal(files, opts) {
                 format: format, v854: v854, parseXml: parseXml, objectName: name, objectId: obj.attrs.uuid, module: mod != null ? asText(mod).replace(/^﻿/, '') : '',
                 pattern: function (el, note) { return pattern(el, own, note); },
                 tableType: function (n) { return tableTypes[n] || null; },
-                memberId: function (n, parent) { var q = parent && byName['TabularSection.' + parent + '.Attribute.' + n]; return q || memberIds[n]; },
-                pictureId: namedIds.pictureId, styleId: namedIds.styleId, paletteId: namedIds.paletteId,
+                memberId: function (n, parent, chain, type) {
+                    /* a member of a configuration's object (an attribute of the type cfg:DocumentObject.X) by the context */
+                    if (MC && contextOwner(type)) return contextMember(type, chain || [], n);
+                    var q = parent && byName['TabularSection.' + parent + '.Attribute.' + n]; return q || memberIds[n];
+                },
+                standardCode: MC ? contextStandardCode : undefined,
+                pictureId: namedIds.pictureId, styleId: namedIds.styleId, paletteId: namedIds.paletteId, refId: namedIds.refId, designRef: namedIds.designRef,
                 file: function (rel) { var b = files[fdir + 'Form/' + rel]; return b != null ? asBytes(b) : null; }
             });
             built.notes.forEach(function (m) { notes.push('Форма ' + fname + ': ' + m); });

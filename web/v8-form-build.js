@@ -3115,6 +3115,9 @@ function buildForm(xml, opts) {
     var formRec = assemble(c, sk, children, comps);
     // In 8.2 compatibility the old font marker distinguishes explicit AutoFont from the default.
     if (formRec && ctx.opts.format === '85') colors85(formRec, ctx.opts.compat > 0 && ctx.opts.compat < 80300);
+    /* a form of an external object keeps no posting properties of a document's form (a form over cfg:DocumentObject.X):
+     * ibcmd 8.3.24 drops AutoTime, UsePostingMode and RepostOnWrite there, and so does this build */
+    if (!ctx.opts.configuration && ctx.opts.objectName) ['AutoTime', 'UsePostingMode', 'RepostOnWrite'].forEach(function (n) { delete extProps[n]; });
     if (formRec && Object.keys(extProps).length) {
         var ext = formExt(ver, extProps, ctx);
         if (ext) { formRec[18] = String(ext.length / 2); formRec.splice.apply(formRec, [19, 0].concat(ext)); }
