@@ -1,0 +1,61 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<Form xmlns="http://v8.1c.ru/8.3/xcf/logform" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:dcscor="http://v8.1c.ru/8.1/data-composition-system/core" xmlns:dcssch="http://v8.1c.ru/8.1/data-composition-system/schema" xmlns:dcsset="http://v8.1c.ru/8.1/data-composition-system/settings" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.17">
+	<AutoTime>CurrentOrLast</AutoTime>
+	<UsePostingMode>Auto</UsePostingMode>
+	<RepostOnWrite>true</RepostOnWrite>
+	<AutoCommandBar name="FormCommandBar" id="-1">
+		<Autofill>true</Autofill>
+	</AutoCommandBar>
+	<ChildItems>
+		<InputField name="Customer" id="1">
+			<DataPath>Объект.Customer</DataPath>
+			<ContextMenu name="CustomerContextMenu" id="2"/>
+			<ExtendedTooltip name="CustomerExtendedTooltip" id="3"/>
+		</InputField>
+		<InputField name="Note" id="4">
+			<DataPath>Объект.Note</DataPath>
+			<ContextMenu name="NoteContextMenu" id="5"/>
+			<ExtendedTooltip name="NoteExtendedTooltip" id="6"/>
+		</InputField>
+		<InputField name="Delivery" id="7">
+			<DataPath>Delivery</DataPath>
+			<ListChoiceMode>true</ListChoiceMode>
+			<ChoiceList>
+				<xr:Item>
+					<xr:Presentation/>
+					<xr:CheckState>0</xr:CheckState>
+					<xr:Value xsi:type="FormChoiceListDesTimeValue">
+						<Presentation/>
+						<Value xsi:type="xr:DesignTimeRef">Enum.Delivery.EnumValue.Pickup</Value>
+					</xr:Value>
+				</xr:Item>
+			</ChoiceList>
+			<ContextMenu name="DeliveryContextMenu" id="8"/>
+			<ExtendedTooltip name="DeliveryExtendedTooltip" id="9"/>
+		</InputField>
+		<InputField name="ProductArticle" id="10">
+			<DataPath>Объект.Product.Article</DataPath>
+			<ContextMenu name="ProductArticleContextMenu" id="11"/>
+			<ExtendedTooltip name="ProductArticleExtendedTooltip" id="12"/>
+		</InputField>
+		<InputField name="ProductCode" id="13">
+			<DataPath>Объект.Product.Code</DataPath>
+			<ContextMenu name="ProductCodeContextMenu" id="14"/>
+			<ExtendedTooltip name="ProductCodeExtendedTooltip" id="15"/>
+		</InputField>
+	</ChildItems>
+	<Attributes>
+		<Attribute name="Объект" id="1">
+			<Type>
+				<v8:Type>cfg:DocumentObject.Order</v8:Type>
+			</Type>
+			<MainAttribute>true</MainAttribute>
+			<SavedData>true</SavedData>
+		</Attribute>
+		<Attribute name="Delivery" id="2">
+			<Type>
+				<v8:Type>cfg:EnumRef.Delivery</v8:Type>
+			</Type>
+		</Attribute>
+	</Attributes>
+</Form>

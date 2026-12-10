@@ -1129,9 +1129,83 @@ function buildExternal(files, opts) {
         var source = files[base + 'Forms/' + formName + '.xml'];
         return source == null ? null : parseXml(asText(source))?.kids[0];
     }
+    /* a common picture, a style item and a palette colour of the configuration by name, as the context knows them */
+    function contextId(kindName) { return MC ? MC.idOfName(opts.context, kindName) || undefined : undefined; }
+    var namedIds = MC ? {
+        pictureId: function (n) { return contextId('CommonPicture.' + n); },
+        styleId: function (n) { return contextId('StyleItem.' + n); },
+        paletteId: function (n) { return contextId('PaletteColor.' + n); },
+        refId: function (n) { return contextId(n); },
+        designRef: function (n) {
+            /* Enum.X.EnumValue.Y, Catalog.X.Y (a predefined item), Catalog.X.EmptyRef: the type of the reference and the value */
+            var parts = String(n).trim().split('.'), typeId = parts.length > 2 && own['cfg:' + parts[0] + 'Ref.' + parts[1]];
+            var valueId = parts[parts.length - 1] === 'EmptyRef' ? NIL : contextId(parts.join('.'));
+            return typeId && valueId ? [typeId, valueId] : null;
+        }
+    } : {};
+    /* the configuration's object a type of the form names: 'cfg:DocumentObject.X' → 'Document.X' */
+    function contextOwner(type) {
+        var owner = MC && type && MC.ownerOfType(String(type).replace(/^cfg:/, ''));
+        return owner && owner.kind !== 'ExternalDataProcessor' && owner.kind !== 'ExternalReport' ? owner.kind + '.' + owner.name : null;
+    }
+    /* a member of the configuration's object through its tabular sections (Объект.Товары.Номенклатура); a standard attribute by its code */
+    var MEMBER_KINDS = ['Attribute', 'Dimension', 'Resource', 'AddressingAttribute', 'AccountingFlag'];
+    function memberAt(cur, n) { var key; MEMBER_KINDS.some(function (k) { return contextId(cur + '.' + k + '.' + n) && (key = cur + '.' + k + '.' + n); }); return key; }
+    function standardOf(cur, n) {
+        var R = root.V8CfRules || (typeof require === 'function' ? (function () { try { return require('./v8-cf-rules.js'); } catch (e) { return null; } })() : null);
+        var codes = R && ((R.bag || {}).codes || {})[cur.split('.')[0]] || {};
+        var code = Object.keys(codes).find(function (k) { return /^\{-\d+\}$/.test(k) && codes[k] === n; });
+        return code ? [code.slice(1, -1)] : undefined;
+    }
+    /* a member of the configuration's object through its tabular sections and its reference attributes
+     * (Объект.Товары.Номенклатура.Артикул: the section, the catalog the attribute refers to, its attribute); a standard attribute by its code */
+    function contextMember(type, chain, n) {
+        var cur = contextOwner(type);
+        if (!cur) return undefined;
+        for (var i = 0; i < chain.length; i++) {
+            if (contextId(cur + '.TabularSection.' + chain[i])) { cur = cur + '.TabularSection.' + chain[i]; continue; }
+            var member = memberAt(cur, chain[i]) || (cur.split('.').length === 2 && contextId('CommonAttribute.' + chain[i]) && 'CommonAttribute.' + chain[i]);
+            var target = member && MC.refOf(opts.context, member);
+            if (!target) return undefined;
+            cur = target;
+        }
+        var key = memberAt(cur, n), found = key && contextId(key);
+        if (!found && cur.split('.').length === 2) found = contextId(cur + '.TabularSection.' + n);
+        /* a common attribute of the object (Объект.Комментарий) */
+        if (!found && cur.split('.').length === 2) found = contextId('CommonAttribute.' + n);
+        if (found) return found;
+        /* a standard attribute of an object reached through a reference (Номенклатура.Code) */
+        return chain.length && cur.split('.').length === 2 ? standardOf(cur, n) : undefined;
+    }
+    /* the object's own attributes of one reference type of the configuration: 'Attribute.A' / 'TabularSection.T.Attribute.A' → 'cfg:DocumentRef.X' */
+    var ownRefTypes = {};
+    function refTypeOf(a) {
+        var types = kids(kid(kid(a, 'Properties'), 'Type'), 'Type').map(function (e) { return e.text.trim(); });
+        return types.length === 1 && /^cfg:[A-Za-z]+Ref\./.test(types[0]) ? types[0] : null;
+    }
+    kids(child, 'Attribute').forEach(function (a) { var rt = refTypeOf(a); if (rt) ownRefTypes['Attribute.' + text(kid(a, 'Properties'), 'Name')] = rt; });
+    kids(child, 'TabularSection').forEach(function (ts) {
+        var tn = text(kid(ts, 'Properties'), 'Name');
+        kids(kid(ts, 'ChildObjects'), 'Attribute').forEach(function (a) { var rt = refTypeOf(a); if (rt) ownRefTypes['TabularSection.' + tn + '.Attribute.' + text(kid(a, 'Properties'), 'Name')] = rt; });
+    });
+    /* a path from the object's own attribute into the configuration's object it refers to (Объект.ПривязкаВозвратов.Возврат.ЧекПродажи) */
+    function ownThroughContext(chain, n) {
+        var key = '', i = 0;
+        if (byName['TabularSection.' + chain[0]] && chain.length > 1) { key = 'TabularSection.' + chain[0] + '.'; i = 1; }
+        var refType = ownRefTypes[key + 'Attribute.' + chain[i]];
+        return refType ? contextMember(refType, chain.slice(i + 1), n) : undefined;
+    }
+    function contextStandardCode(n, type) {
+        var owner = contextOwner(type), R = owner && (root.V8CfRules || (typeof require === 'function' ? (function () { try { return require('./v8-cf-rules.js'); } catch (e) { return null; } })() : null));
+        var codes = R && ((R.bag || {}).codes || {})[owner.split('.')[0]] || {};
+        var code = Object.keys(codes).find(function (k) { return /^\{-\d+\}$/.test(k) && codes[k] === n; });
+        return code ? code.slice(1, -1) : null;
+    }
     var lineReferences = {
         members: members,
         types: own,
+        commonPictureId: namedIds.pictureId,
+        styleId: namedIds.styleId,
         form: function (reference) {
             if (!reference) return NIL;
             if (/^[0-9a-f-]{36}$/.test(reference)) return reference;
@@ -1229,7 +1303,14 @@ function buildExternal(files, opts) {
                 format: format, v854: v854, parseXml: parseXml, objectName: name, objectId: obj.attrs.uuid, module: mod != null ? asText(mod).replace(/^﻿/, '') : '',
                 pattern: function (el, note) { return pattern(el, own, note); },
                 tableType: function (n) { return tableTypes[n] || null; },
-                memberId: function (n, parent) { var q = parent && byName['TabularSection.' + parent + '.Attribute.' + n]; return q || memberIds[n]; },
+                memberId: function (n, parent, chain, type) {
+                    /* a member of a configuration's object (an attribute of the type cfg:DocumentObject.X) by the context */
+                    if (MC && contextOwner(type)) return contextMember(type, chain || [], n);
+                    if (MC && chain && chain.length && ownThroughContext(chain, n)) return ownThroughContext(chain, n);
+                    var q = parent && byName['TabularSection.' + parent + '.Attribute.' + n]; return q || memberIds[n];
+                },
+                standardCode: MC ? contextStandardCode : undefined,
+                pictureId: namedIds.pictureId, styleId: namedIds.styleId, paletteId: namedIds.paletteId, refId: namedIds.refId, designRef: namedIds.designRef,
                 file: function (rel) { var b = files[fdir + 'Form/' + rel]; return b != null ? asBytes(b) : null; }
             });
             built.notes.forEach(function (m) { notes.push('Форма ' + fname + ': ' + m); });

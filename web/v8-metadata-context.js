@@ -62,7 +62,7 @@ function ownerOfType(typeName) {
     return null;
 }
 
-function empty() { return { types: {}, typeOf: {}, objects: {}, names: {}, predefined: {}, sources: [] }; }
+function empty() { return { types: {}, typeOf: {}, objects: {}, names: {}, predefined: {}, refs: {}, sources: [] }; }
 
 // ---------------------------------------------------------------- an XML export
 
@@ -111,6 +111,15 @@ function scanObject(src, kind, name, index) {
             if (n) {
                 entry = (parent || full) + '.' + m[2] + '.' + unescape(n[1]);
                 index.names[uuid[1].toLowerCase()] = entry;
+                /* a member of one reference type: the object a form's path goes on through (Объект.Товары.Номенклатура.Артикул) */
+                if (m[2] !== 'TabularSection' && m[2] !== 'Form' && m[2] !== 'Command' && m[2] !== 'Template') {
+                    var end = src.indexOf('</Properties>', MEMBER_TAG.lastIndex), props = end < 0 ? '' : src.slice(MEMBER_TAG.lastIndex, end);
+                    var typeStart = props.indexOf('<Type>'), typeEnd = props.indexOf('</Type>', typeStart);
+                    var types = typeStart < 0 || typeEnd < 0 ? [] : props.slice(typeStart, typeEnd).match(/<v8:Type>[^<]*<\/v8:Type>/g) || [];
+                    var ref = types.length === 1 && /<v8:Type>cfg:([A-Za-z]+Ref\.[^<]+)<\/v8:Type>/.exec(types[0]);
+                    var target = ref && ownerOfType(unescape(ref[1]));
+                    if (target) index.refs[entry] = target.kind + '.' + target.name;
+                }
             }
         }
         stack.push(entry);
@@ -158,6 +167,17 @@ function fromExport(read, label, only) {
             var hash = key.indexOf('#'), id = hash > 0 ? key.slice(hash + 1).toLowerCase() : '', k = hash > 0 ? key.slice(0, hash) : key, dot = k.indexOf('.');
             if (dot > 0) scan(k.slice(0, dot), k.slice(dot + 1), UUID.test(id) ? id : '');
         });
+        /* the objects the members of the read ones refer to, three steps down: a form's path goes on through them */
+        for (var depth = 0; depth < 3; depth++) {
+            var next = Object.keys(index.refs).map(function (k) { return index.refs[k]; }).filter(function (o, i, all) {
+                return all.indexOf(o) === i && !Object.keys(index.objects).some(function (id) { return index.names[id] === o; });
+            });
+            if (!next.length) break;
+            next.forEach(function (o) { var dot = o.indexOf('.'); scan(o.slice(0, dot), o.slice(dot + 1), ''); });
+        }
+        /* the common attributes are members of every object a file may name by a path (Объект.Комментарий): a few files, all read */
+        var cfgText = asText(read('Configuration.xml')), ca = /<CommonAttribute>([^<]+)<\/CommonAttribute>/g, c;
+        while (cfgText && (c = ca.exec(cfgText))) if (!only.has('CommonAttribute.' + unescape(c[1].trim()))) scan('CommonAttribute', unescape(c[1].trim()), '');
         return index;
     }
     var cfg = asText(read('Configuration.xml'));
@@ -185,8 +205,46 @@ function wantedOfTexts(texts) {
             var owner = ownerOfType(m[1] + '.' + m[2]);
             if (owner && owner.kind !== 'ExternalDataProcessor' && owner.kind !== 'ExternalReport') out.add(owner.kind + '.' + unescape(owner.name));
         }
+        /* a form names a common picture, a style item and a palette colour of the configuration by name, not by a type:
+         * CommonPicture.X (in <xr:Ref> or ref="…"), style:X and pal:X (a standard one is no file of the export: harmless) */
+        NAMED_OBJECTS.lastIndex = 0;
+        while ((m = NAMED_OBJECTS.exec(t))) if (DIRS[m[1]]) out.add(m[1] + '.' + unescape(m[2]));
+        NAMED.forEach(function (n) {
+            n.re.lastIndex = 0;
+            while ((m = n.re.exec(t))) out.add(n.kind + '.' + unescape(m[1]));
+        });
     });
     return out;
+}
+var NAMED = [
+    { kind: 'CommonPicture', re: /\bCommonPicture\.([^\s<>"'.,;:()\[\]{}]+)/g },
+    { kind: 'StyleItem', re: /\bstyle:([^\s<>"'.,;:()\[\]{}]+)/g },
+    { kind: 'PaletteColor', re: /\bpal:([^\s<>"'.,;:()\[\]{}]+)/g },
+    /* a role of an item's UserVisible: <xr:Value name="Role.X"> */
+    { kind: 'Role', re: /\bname="Role\.([^\s<>"'.,;:()\[\]{}]+)"/g },
+    /* a functional option of an attribute or a command: <FunctionalOptions><Item>FunctionalOption.X</Item> */
+    { kind: 'FunctionalOption', re: /\bFunctionalOption\.([^\s<>"'.,;:()\[\]{}]+)/g }
+];
+/* a value of the configuration by name (xr:DesignTimeRef: Enum.X.EnumValue.Y) and a dynamic list's main table (Document.X) */
+var NAMED_OBJECTS = /(?:xr:DesignTimeRef"\s*>|<MainTable>)([A-Z][A-Za-z]+)\.([^\s<>"'.,;:()\[\]{}]+)/g;
+
+/* 'CommonPicture.X', 'Document.X.Attribute.Y', 'Enum.X.EnumValue.Y' → its id in the context; null when the context has none or two of that name */
+function idOfName(index, full) {
+    if (!index) return null;
+    if (!index._ids) {
+        var ids = Object.create(null), twice = Object.create(null);
+        /* the objects and their members (Document.X.Attribute.Y, Enum.X.EnumValue.Y), then the predefined items (Catalog.X.Y) */
+        [index.names, index.predefined].forEach(function (map) {
+            Object.keys(map || {}).forEach(function (id) {
+                var n = map[id];
+                if (ids[n] && ids[n] !== id) twice[n] = true;
+                ids[n] = id;
+            });
+        });
+        Object.keys(twice).forEach(function (n) { delete ids[n]; });
+        Object.defineProperty(index, '_ids', { value: ids, enumerable: false });
+    }
+    return index._ids[full] || null;
 }
 /* the objects of the configuration a binary refers to, from its copyinfo: {id,id,n,{class,"Name"}} → 'Kind.Name#id' */
 function wantedOfCopyinfo(text) {
@@ -244,7 +302,7 @@ function fromPrepared(prepared, label, kind) {
 function merge(list) {
     var out = empty();
     list.filter(Boolean).forEach(function (index) {
-        ['types', 'typeOf', 'objects', 'names', 'predefined'].forEach(function (k) {
+        ['types', 'typeOf', 'objects', 'names', 'predefined', 'refs'].forEach(function (k) {
             Object.keys(index[k] || {}).forEach(function (id) { if (!Object.hasOwn(out[k], id)) out[k][id] = index[k][id]; });
         });
         out.sources = out.sources.concat(index.sources || []);
@@ -286,7 +344,10 @@ function copyEntries(index, usedIds) {
     return { objects: objects, types: types };
 }
 
-var api = { fromExport: fromExport, fromPrepared: fromPrepared, merge: merge, typeIdOf: typeIdOf, typeNameOf: typeNameOf,
+/* the object a member of one reference type refers to: 'Document.X.TabularSection.T.Attribute.Y' → 'Catalog.Z' */
+function refOf(index, member) { return index && index.refs && index.refs[member] || null; }
+
+var api = { refOf: refOf, fromExport: fromExport, fromPrepared: fromPrepared, merge: merge, typeIdOf: typeIdOf, typeNameOf: typeNameOf, idOfName: idOfName,
     typeMap: typeMap, copyEntries: copyEntries, wantedOfTexts: wantedOfTexts, wantedOfCopyinfo: wantedOfCopyinfo, ownerOfType: ownerOfType, classOf: classOf, DIRS: DIRS };
 root.V8MetadataContext = api;
 if (typeof module === 'object' && module && module.exports) module.exports = api;
