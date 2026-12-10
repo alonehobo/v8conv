@@ -28,7 +28,7 @@ import { planConversion, ensureEmptyDir, dumpExternals } from './xml2edt.mjs';
 import { projectFiles, unknownFiles, unknownBack, isUnknownToEdt } from './project-files.mjs';
 import { withKeep, makePatch, splitKeep, applyPatch } from './xml-keep.mjs';
 import { writeFile, setWriteSink, listFilesAsync, setTrack, takeTrack } from './io.mjs';
-import { makeSelection, listScope, presence, dumpHas, edtHas, staleFiles, pruneStale, assertMirrorTarget } from './select.mjs';
+import { makeSelection, selectionOf, parseSelector, listScope, presence, dumpHas, edtHas, staleFiles, pruneStale, assertMirrorTarget } from './select.mjs';
 import { runParallel, startPool, defaultJobs } from './parallel.mjs';
 import { compareTrees, compareChecked, checkSink, formatReport } from './compare.mjs';
 import { formatWarnings, takeWarnings, warn } from './warn.mjs';
@@ -180,7 +180,7 @@ async function runXml2Edt(dump, project, filter, reference, checkFilter, { sel, 
   else if (inline) applyKeep(dump, project, dumpFiles, kept, { sel, keepBody: tracked?.keepBody, oldConfigKeep });
   else if (keep) await runKeep(dump, project, dumpFiles, { sel, keepBody: tracked?.keepBody, oldConfigKeep });
   else if (tracked?.keepBody.length) for (const p of tracked.keepBody) rewrite(p, (t) => withKeep(t, {}));
-  if (tracked) await finishTracked(src, tracked, sel, 'edt', mirror);
+  if (tracked) await finishTracked(src, tracked, sel, 'edt', mirror, stats.failed);
   return stats;
 }
 
@@ -216,12 +216,32 @@ function takeTracked(stats) {
 }
 
 /** Files of the target scope not written by the run: reported, deleted with --mirror. */
-async function finishTracked(root, tracked, sel, side, mirror) {
+async function finishTracked(root, tracked, sel, side, mirror, failed = []) {
   const files = sel ? await listScope(root, sel, side) : fs.existsSync(root) ? await listFilesAsync(root) : [];
-  const stale = staleFiles(root, files, tracked.outputs, sel?.[side]);
+  let stale = staleFiles(root, files, tracked.outputs, sel?.[side]);
+  // An object whose conversion failed wrote nothing: its old files in the target are not stale (#6). A failure that
+  // names no object (a write error) keeps every file.
+  const kept = keptByFailures(failed);
+  const keep = kept === 'all' ? stale : stale.filter((rel) => kept?.[side].test(rel));
+  if (keep.length) {
+    const held = new Set(keep);
+    stale = stale.filter((rel) => !held.has(rel));
+  }
   if (mirror) pruneStale(root, stale);
-  console.log(JSON.stringify({ target: { unchanged: tracked.unchanged, [mirror ? 'deleted' : 'stale']: stale.length, samples: stale.slice(0, 10) } }));
+  console.log(JSON.stringify({ target: { unchanged: tracked.unchanged, [mirror ? 'deleted' : 'stale']: stale.length, samples: stale.slice(0, 10), ...(keep.length ? { keptAfterFailure: keep.length } : {}) } }));
+  if (keep.length && mirror) console.error(`${keep.length} files of the target kept: their objects failed to convert, e.g. ${keep[0]}`);
   if (stale.length && !mirror) console.error(`${stale.length} files of the target are not written by this run (--mirror deletes them), e.g. ${stale[0]}`);
+}
+
+/** Selection of the objects whose conversion failed (`rel: message` entries), 'all' when one names no object. */
+function keptByFailures(failed) {
+  if (!failed.length) return null;
+  const objects = new Set();
+  for (const f of failed) {
+    const rel = /^(.+?): /.exec(String(f))?.[1];
+    try { objects.add(parseSelector(rel ?? '')); } catch { return 'all'; }
+  }
+  return selectionOf([...objects].sort());
 }
 
 /** Keep pass: the project converted back, every dump file that does not come back is kept in its EDT file. */
@@ -358,7 +378,7 @@ async function runEdt2Xml(project, dump, filter, reference, { sel, mirror } = {}
   const tracked = takeTracked(stats);
   report(stats, t0, tPlan, { jobs });
   if (check) await printCheck(checked, reference, undefined, !!filter);
-  if (tracked) await finishTracked(dump, tracked, sel, 'dump', mirror);
+  if (tracked) await finishTracked(dump, tracked, sel, 'dump', mirror, stats.failed);
   return stats;
 }
 
