@@ -815,9 +815,10 @@ function writeSheet(doc, options, xml, rowRanges, base, chartIds) {
     ['groupsBackColor','groupsColor','headersBackColor','headersColor'].forEach(function(k,i){out.push(child(doc,k)?tableIndex(colors,color(colorRef(child(doc,k),text(doc,k),doc))):i%2);});
     out.push(formats.length);out.push.apply(out,formats);out.push(fonts.length);out.push.apply(out,fonts);
     out.push(numberFormats.length);out.push.apply(out,numberFormats);out.push(types.length);out.push.apply(out,types);out.push(controls.length);out.push.apply(out,controls);out.push(colors.length);out.push.apply(out,colors);
-    var pictures=children(doc,'picture'),pictureTable=[];
-    pictures.forEach(function(p){pictureTable[num(p,'index')]=picture(child(p,'picture'));});
-    out.push(pictureTable.length);for(var pi=0;pi<pictureTable.length;pi++)out.push(pictureTable[pi]||[4,0,[0],'',-1,-1,0,0,'']);
+    /* The platform imports pictures in XML order even when their indexes are sparse or out of order. */
+    var pictures = children(doc, 'picture');
+    out.push(pictures.length);
+    pictures.forEach(function (entry) { out.push(picture(child(entry, 'picture'))); });
     var view=child(doc,'viewSettings'),viewRec=[3,num(view,'currentColumn'),num(view,'currentRow'),num(view,'scale',100)];
     ['showGrid','showHeaders','showNames','showGroups','showGroupsText','showPageBreaks','blackAndWhite'].forEach(function(k,i){viewRec.push(text(view,k,i===0||i===1||i===3||i===4?'true':'false')==='true'?1:0);});
     ['fixedColumn','fixedRow','fixationPointColumn','fixationPointRow','topFixationPointColumn','topFixationPointRow','screenBeginPointColumn','screenBeginPointRow'].forEach(function(k){viewRec.push(num(view,k));});
