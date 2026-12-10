@@ -1,6 +1,7 @@
 // Hand-written inverses of the form value shapes templates cannot express:
 // type descriptions, colors, fonts, borders, role-adjustable booleans, command interface.
 import fs from 'node:fs';
+import { anyRefText } from './modes.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { el } from './xml-write.mjs';
@@ -38,7 +39,7 @@ function xmlType(name) {
     return { tag: k ? k.tag : 'v8:Type', text: `${k ? k.pfx : 'cfg'}:${name}` };
   }
   const k = m[name];
-  if (k) return { tag: k.tag, text: k.text };
+  if (k) return { tag: k.tag, text: anyRefText(k.text) };
   return { tag: 'v8:Type', text: `v8:${name}` };
 }
 

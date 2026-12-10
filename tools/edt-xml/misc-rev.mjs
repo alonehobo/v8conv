@@ -90,11 +90,12 @@ const XML_ATTRS = ['BeginDate', 'EndDate', 'BeginTime', 'EndTime', 'CompletionTi
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** Full attribute set in Configurator order; the zero defaults EDT drops come back. */
+/** Full attribute set in Configurator order; the zero defaults EDT drops come back. An empty date is 0001-01-01
+ * in the schedule and in its daily schedules alike (Designer 8.3.27, formats 2.20-2.22); "0" fails XDTO on load. */
 function scheduleAttrs(x, daily) {
   const m = new Map(x.attrs.map((a) => [a.local, a.value]));
   const dflt = (n) => {
-    if (n.endsWith('Date')) return daily ? '0001-01-01' : '0';
+    if (n.endsWith('Date')) return '0001-01-01';
     if (n.endsWith('Time')) return '00:00:00';
     if (n === 'WeeksPeriod' && daily) return '1';
     return '0';

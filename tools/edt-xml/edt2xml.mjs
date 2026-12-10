@@ -36,6 +36,21 @@ const CONFIG_CONVERT = {
   'MobileApplicationContent.scc': 'scc',
 };
 
+/**
+ * A module as Designer dumps it: a BOM and CRLF line ends. EDT keeps a line end typed LF as it is
+ * (ЕдиныйНалоговыйСчетИнтеграцияПовтИсп of УХ: 3 in EDT, none in the dump); Designer writes CRLF there (one module with
+ * a lone LF in 204 thousand of four dumps) and keeps a lone CR (62 modules), so only a lone LF changes.
+ */
+function moduleText(buf) {
+  const b = toXmlText(buf);
+  let lone = 0;
+  for (let i = 0; i < b.length; i++) if (b[i] === 10 && b[i - 1] !== 13) lone++;
+  if (!lone) return b;
+  const out = Buffer.allocUnsafe(b.length + lone);
+  for (let i = 0, j = 0; i < b.length; i++) { if (b[i] === 10 && b[i - 1] !== 13) out[j++] = 13; out[j++] = b[i]; }
+  return out;
+}
+
 /** EDT src path -> plan entry { kind, target?, converter?, lf? }. */
 export function planFromEdt(rel) {
   const parts = rel.split('/');
@@ -172,7 +187,7 @@ function produceRaw(src, p) {
     return files;
   }
   const buf = readFile(src, p.rel);
-  if (p.kind === 'module') files.push(isSource(buf) ? [p.target, toXmlText(buf)] : [p.target.replace(/\.bsl$/, '.bin'), buf]);
+  if (p.kind === 'module') files.push(isSource(buf) ? [p.target, moduleText(buf)] : [p.target.replace(/\.bsl$/, '.bin'), buf]);
   else if (p.kind === 'text') files.push([p.target, xmlText(buf, p.lf)]);
   else if (p.kind === 'binary') files.push([p.target, buf]);
   return files;

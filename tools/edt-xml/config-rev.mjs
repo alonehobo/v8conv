@@ -103,6 +103,8 @@ const EXT_PROPS = [
   ['DefaultRunMode', 't', 'base'], ['UsePurposes', 'purposes'], ['ScriptVariant', 'e', 'English'], ['DefaultRoles', 'r', 'base'], ['Vendor', 't'],
   ['Version', 't'], ['Caption', 'l', 'v85'], ['ShortCaption', 'l', 'v85'], ['DefaultLanguage', 't', 'base'], ['BriefInformation', 'l'], ['DetailedInformation', 'l'], ['Copyright', 'l'],
   ['VendorInformationAddress', 'l'], ['ConfigurationInformationAddress', 'l'], ['InterfaceCompatibilityMode', 'e', 'base'],
+  // The base's compatibility mode, where EDT keeps it (10 of 10 extensions with it in 59; none without).
+  ['CompatibilityMode', 'c', 'base'],
 ];
 const BASE_DEFAULTS = { InterfaceCompatibilityMode: 'Taxi' };
 /** `v85`: the 8.5 captions exist in a dump of format 2.21 only (УНФ 8.5 extension). */
@@ -115,17 +117,22 @@ function extensionProps(edt, ext, v85) {
   return EXT_PROPS.filter(([n, , d]) => (d !== 'base' || has(n)) && (d !== 'v85' || v85) && !(n === 'UsePurposes' && !has(n)))
     .map(([n, k, d]) => property(n, k, d === 'base' ? BASE_DEFAULTS[n] : d === 'v85' ? undefined : d, edt));
 }
-/** Modules the extension adds to are Extended (the block says so); EDT keeps no state of the command interfaces. */
+/** Modules the extension adds to are Extended; EDT keeps no state of the command interfaces. */
 const EXT_STATES = ['ManagedApplicationModule', 'SessionModule', 'ExternalConnectionModule', 'OrdinaryApplicationModule'];
-function extensionStates(ext) {
+function extensionStates(ext, mode, hasModule = () => false) {
   const state = (p) => el('xr:PropertyState', [], [text('xr:Property', p), text('xr:State', 'Extended')]);
-  const out = EXT_STATES.filter((p) => kid(ext, lc(p))?.text === 'Extended').map(state);
-  // 127 of 152 extension dumps list both command interfaces as Extended; nothing in EDT tells which.
-  warn('loss', 'cfg-ext-command-interface', 'EDT keeps no state of the command interfaces: written Extended, as in most dumps');
+  // A module the extension has is Extended: the block says so, but for the ordinary application's module, which it
+  // leaves out (65 of 65 module files in 59 extensions; 2 ordinary application modules without a block entry).
+  const out = EXT_STATES.filter((p) => kid(ext, lc(p))?.text === 'Extended' || hasModule(p)).map(state);
+  // EDT keeps no state of the command interfaces. The extension's own compatibility mode tells them apart best: below
+  // 8.3.27 the dumps list both as Extended (33 of 36 in 59 extensions; 127 of 152 dumps of the first corpus), from
+  // 8.3.27 they mostly do not (19 of 23).
+  const listed = !/^\d+\.\d+\.\d+$/.test(mode ?? '') || compatNum(mode) < 8003027;
+  warn('loss', 'cfg-ext-command-interface', `EDT keeps no state of the command interfaces: ${listed ? 'written Extended' : 'none written'}, as in most dumps of the mode`);
   // The home page and the logo the extension changes (Extended in the block) stand around the main section's
   // interface, as the dumps order them (ke of AT; CleverenceMainExtension, CleverenceSSLExtension).
   const extended = (p) => (kid(ext, lc(p))?.text === 'Extended' ? [state(p)] : []);
-  out.push(state('CommandInterface'), ...extended('HomePageWorkArea'), state('MainSectionCommandInterface'), ...extended('Logo'));
+  out.push(...(listed ? [state('CommandInterface')] : []), ...extended('HomePageWorkArea'), ...(listed ? [state('MainSectionCommandInterface')] : []), ...extended('Logo'));
   return out;
 }
 
@@ -170,11 +177,13 @@ function property(name, kind, def, edt) {
   }
 }
 
-/** An extension's borrowed language: no synonym, an empty InternalInfo. */
+/** An extension's borrowed language: an empty InternalInfo, a synonym only where it is the extension's (Extended). */
 function languageXml(l, rootNs = MD_NS) {
   if (kid(l, 'objectBelonging')?.text === 'Adopted') {
     return serializeCfg(el('MetaDataObject', rootNs, [el('Language', [['uuid', attrOf(l, 'uuid')]], [el('InternalInfo'), el('Properties', [], [
       text('ObjectBelonging', 'Adopted'), text('Name', kid(l, 'name')?.text ?? ''),
+      // an extension of another configuration: the block marks the synonym Extended, the dump has it (1 of 1).
+      ...(kid(kid(l, 'extension') || { children: [] }, 'synonym')?.text === 'Extended' ? [localized('Synonym', kids(l, 'synonym'))] : []),
       text('Comment', kid(l, 'comment')?.text ?? ''),
       ...(attrOf(l, 'extendedConfigurationObject') ? [text('ExtendedConfigurationObject', attrOf(l, 'extendedConfigurationObject'))] : []),
       // In the dump exactly when EDT has it (200 of 200 extension pairs; 3 dumps have none).
@@ -199,7 +208,8 @@ function configuration({ src, rel = 'Configuration/Configuration.mdo' }) {
     text('xr:ClassId', attrOf(c, 'classId')), text('xr:ObjectId', attrOf(c, 'objectId'))]));
   const nodes = [];
   const ext = kid(edt, 'objectBelonging')?.text === 'Adopted' ? kid(edt, 'extension') : null;
-  if (ext) info.push(...extensionStates(ext));
+  const hasModule = (m) => fs.existsSync(path.join(src, path.dirname(rel), `${m}.bsl`));
+  if (ext) info.push(...extensionStates(ext, kid(edt, 'configurationExtensionCompatibilityMode')?.text, hasModule));
   if (info.length) nodes.push(el('InternalInfo', [], info));
   // The format of the project's platform (modes.mjs formatOfProject): the forward converter takes EDT's defaults by it.
   const modeText = kid(edt, 'compatibilityMode')?.text ?? '';

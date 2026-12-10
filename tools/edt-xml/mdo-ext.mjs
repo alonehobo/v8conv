@@ -55,7 +55,11 @@ export function isExtensionProject(src) {
   return extensionCache.get(src);
 }
 
-/** A common picture (its .mdo text) loads transparent: its transparent pixel; in an extension its own picture too. */
-export function pictureTransparent(mdo, extension) {
-  return mdo.includes('<transparentPixel') || (extension && !mdo.includes('\n  <objectBelonging>Adopted</objectBelonging>'));
+/**
+ * A common picture (its .mdo text) loads transparent when it has a transparent pixel. EDT keeps no flag of the
+ * reference itself: in an extension its own picture is referenced with false mostly (1747 of 1965 references in
+ * 59 extensions; by extension 6 of 12 mostly true), and 1cedtcli writes false too.
+ */
+export function pictureTransparent(mdo) {
+  return mdo.includes('<transparentPixel');
 }

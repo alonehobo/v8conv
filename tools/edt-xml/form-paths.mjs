@@ -63,6 +63,10 @@ for (const v of Object.values(STD)) {
  * The other spelling of a field name: a standard field in the other language, and the debit and credit sides of an
  * accounting register (КоличествоDr -> количестводт, ExtDimensionDr1 -> субконтодт1, ВидСубконтоКт2 -> extdimensiontypecr2).
  */
+/** The Russian name of a standard field by its English one, as STD writes them. */
+const RU_STD = new Map();
+for (const v of Object.values(STD)) { const w = v.split(' '); for (let i = 0; i + 1 < w.length; i += 2) RU_STD.set(w[i], w[i + 1]); }
+
 function otherName(f) {
   if (PAIR.has(f)) return PAIR.get(f);
   let m = /^(extdimensiontype|extdimension)(dr|cr)?(\d)$/.exec(f);
@@ -140,13 +144,20 @@ function tableFields(src, table) {
     // Top-level members only (two spaces in): attributes, dimensions, resources, columns of a journal; a list has
     // no field for a tabular section.
     const hidden = new Set();
+    // Reference types of each member (a single type only): a path through the field reaches that object's fields.
+    const types = out.types = new Map();
+    // A borrowed object lists only what it borrows: a field missing there may still be the base's.
+    out.adopted = /\n {2}<objectBelonging>Adopted</.test(t);
     const re = /\n {2}<(attributes|dimensions|resources|columns|accountingFlags|addressingAttributes)(?: [^>]*)?>\s*<name>([^<]+)<\/name>/g;
     for (const m of t.matchAll(re)) {
       const n = m[2].toLowerCase();
       // A field in password mode is not shown by a list (НастройкиОбменаСЭТП.Пароль); a query may still select it.
       const end = t.indexOf('\n  <', m.index + m[0].length);
-      if (/\n {4}<passwordMode>true</.test(t.slice(m.index, end < 0 ? undefined : end))) { hidden.add(n); continue; }
+      const body = t.slice(m.index, end < 0 ? undefined : end);
+      if (/\n {4}<passwordMode>true</.test(body)) { hidden.add(n); continue; }
       out.add(n);
+      const ty = [...body.matchAll(/\n {6}<types>([^<]+)<\/types>/g)].map((x) => x[1]);
+      if (ty.length === 1) types.set(n, ty[0]);
       // A register with correspondence splits dimensions and resources into the debit and the credit side.
       if (kind === 'AccountingRegister' && m[1] !== 'attributes') for (const x of ['dr', 'cr', 'дт', 'кт']) out.add(n + x);
     }
@@ -253,9 +264,12 @@ export function queryFields(text) {
     tablesOf.get(k).add(`${KIND[s[1].toLowerCase()]}.${s[2]}`);
   }
   const selected = picked.flatMap(({ alias, field }) => [...(tablesOf.get(alias) || [])].map((table) => ({ table, field })));
-  // Sources of the statement (after ИЗ or СОЕДИНЕНИЕ): a table the configuration does not have breaks the query.
-  const from = new RegExp(`(?<!${W})(?:из|from|соединение|join)\\s+(${Object.keys(KIND).join('|')})\\.(${W}+)(?!${W}|\\.)`, 'gi');
-  const tables = [...new Set([...t.matchAll(from)].map((s) => `${KIND[s[1].toLowerCase()]}.${s[2]}`))];
+  // Sources (after ИЗ or СОЕДИНЕНИЕ): a table the configuration does not have breaks the query.
+  // A virtual table or a tabular section (РегистрНакопления.Имя.Остатки, Документ.Имя.Товары) names its object too.
+  const from = new RegExp(`(?<!${W})(?:из|from|соединение|join)\\s+(${Object.keys(KIND).join('|')})\\.(${W}+)(?!${W})`, 'gi');
+  // Every statement of a package: a temporary table filled from a missing table breaks the list too (конфигурация Г:
+  // a register neither the extension nor its base has).
+  const tables = [...new Set([...all.matchAll(from)].map((s) => `${KIND[s[1].toLowerCase()]}.${s[2]}`))];
   return { fields, implicit, star, refs, selected, tables, batch: parts.length > 1 };
 }
 
@@ -282,6 +296,10 @@ export function makePathMarker(src, lists) {
     });
   }
   const mark = (raw) => {
+    // A path Designer wrote damaged, a standard field under both its names (~Список.[Description~Список].Наименование,
+    // an extension of another configuration, 22 of 22): EDT keeps it cut at the second mark (Список.[Description).
+    const cut = raw && /^~?([^.~[\]]+)\.\[([A-Za-z]+)$/.exec(raw);
+    if (cut && RU_STD.has(cut[2])) return `~${cut[1]}.[${cut[2]}~${cut[1]}].${RU_STD.get(cut[2])}`;
     // A path with an alternative (~A~B) is left as it came; a single leading mark is decided again here.
     if (!raw || raw.slice(1).includes('~')) return raw;
     const p = raw.replace(/^~/, '');
@@ -318,6 +336,15 @@ export function makePathMarker(src, lists) {
     if (ok && segs.length > 2 && (f === 'ref' || f === 'ссылка') && j.real && j.main) {
       const x = segs[2].toLowerCase().replace(/\[.*$/, '');
       if (!j.main.has(x) && !j.main.tabular.has(x) && !j.main.hidden.has(x) && !QUERY_ONLY.has(x)) ok = false;
+    }
+    // A field through a reference attribute of a list without its own query (Список.Рейс.Поле,
+    // an extension of AT): the next segment must be a field of the referenced object, when the project
+    // has that object whole (its own, not borrowed).
+    else if (ok && segs.length > 2 && !j.custom && j.real && j.main?.types) {
+      const ty = /^(\w+)Ref\.(.+)$/.exec(j.main.types.get(f) ?? '');
+      const target = ty && FOLDER[ty[1]] ? tableFields(src, `${ty[1]}.${ty[2]}`) : null;
+      const x = segs[2].toLowerCase().replace(/\[.*$/, '');
+      if (target && !target.adopted && !target.has(x) && !target.tabular.has(x) && !target.hidden.has(x) && !QUERY_ONLY.has(x)) ok = false;
     }
     return ok ? p : `~${p}`;
   };

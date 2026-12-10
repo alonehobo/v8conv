@@ -4,13 +4,13 @@
 // EDT-side reads go through edt-fs.mjs: the single-pass keep answers them from memory.
 import fs from './edt-fs.mjs';
 import { warn } from './warn.mjs';
-import { compatNum, formatOfProject } from './modes.mjs';
+import { compatNum, formatOfProject, useAnyRefOf, anyRefText } from './modes.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseXml } from '../v8-xml.mjs';
 import { el } from './xml-write.mjs';
 import { serializeCfg } from './rev-write.mjs';
-import { ADOPTED, extEvidence, isExtensionProject, pictureTransparent } from './mdo-ext.mjs';
+import { ADOPTED, extEvidence, isExtensionProject, pictureTransparent, TYPE_PROPS } from './mdo-ext.mjs';
 
 /** Names whose namespace has no prefix at the file root get a local d<depth>p1 declaration. */
 function fixDynamicNames(node, depth) {
@@ -55,7 +55,7 @@ function transparentPicture(ref) {
   if (!m) return false;
   if (!pictureCache.has(m[1])) {
     const f = path.join(srcRoot, 'CommonPictures', m[1], `${m[1]}.mdo`);
-    pictureCache.set(m[1], fs.existsSync(f) && pictureTransparent(fs.readFileSync(f, 'utf8'), isExtensionProject(srcRoot)));
+    pictureCache.set(m[1], fs.existsSync(f) && pictureTransparent(fs.readFileSync(f, 'utf8')));
   }
   return pictureCache.get(m[1]);
 }
@@ -117,7 +117,7 @@ function xmlType(name) {
     return { tag, text: `${pfx}:${name}`, dq: predefMode && pfx === 'cfg' ? { ns: CURRENT_CONFIG, local: name } : null };
   }
   const k = m[name];
-  if (k) return { tag: k.tag, text: k.text };
+  if (k) return { tag: k.tag, text: anyRefText(k.text) };
   return { tag: 'v8:Type', text: `v8:${name}` };
 }
 
@@ -156,19 +156,33 @@ function typeNodes(name, e) {
 
 /**
  * The type of a borrowed object: <typeExtension> lists its types with a state. Checked types are the type of
- * the base (written as a type), Extended ones what the extension adds (xr:ExtendedProperty / ExtendValue).
+ * the base, Extended ones what the extension adds. Only Checked: a plain type. With Extended: xr:ExtendedProperty,
+ * the Checked types as its CheckValue and the Extended ones as its ExtendValue (EDT keeps a type of both states twice,
+ * Designer 8.3.27 dumps it in both values: an extension of another configuration, 4 of 4). EDT keeps the qualifiers once; each value
+ * carries those of its own types (xs:string 500 in both values).
  */
-function typeFromExtension(name, te, ctxKey) {
+const QUALIFIER_OF = { numberQualifiers: 'Number', stringQualifiers: 'String', dateQualifiers: 'Date', binaryDataQualifiers: 'BinaryData' };
+function typeFromExtension(name, te) {
   const items = kids(te, 'types');
-  const states = new Set(items.map((t) => kid(t, 'state')?.text ?? 'Checked'));
-  if (states.size > 1) warn('guess', 'mdo-rev-mixed-type-extension', `${ctxKey}: Checked and Extended types in one type, all written as added`);
-  const fake = { ...te, children: [
-    ...items.map((t) => kid(t, 'type')).filter(Boolean).map((t) => ({ ...t, name: 'types', local: 'types' })),
-    ...kids(te).filter((c) => c.local !== 'types'),
-  ] };
-  const t = typeNodes(name, fake);
-  if (!states.has('Extended')) return t;
-  return el(name, [['xsi:type', 'xr:ExtendedProperty']], [el('xr:ExtendValue', [['xsi:type', 'v8:TypeDescription']], t.children)]);
+  const stateOf = (t) => kid(t, 'state')?.text ?? 'Checked';
+  const part = (state, all) => {
+    const own = items.filter((t) => stateOf(t) === state);
+    const names = new Set(own.map((t) => kid(t, 'type')?.text));
+    const quals = kids(te).filter((c) => c.local !== 'types' && (all || !QUALIFIER_OF[c.local] || names.has(QUALIFIER_OF[c.local])));
+    return typeNodes(name, { ...te, children: [...own.map((t) => kid(t, 'type')).filter(Boolean).map((t) => ({ ...t, name: 'types', local: 'types' })), ...quals] });
+  };
+  const states = new Set(items.map(stateOf));
+  if (!states.has('Extended')) return part('Checked', true);
+  const out = [];
+  if (states.has('Checked')) out.push(el('xr:CheckValue', [['xsi:type', 'v8:TypeDescription']], part('Checked', false).children));
+  /* a qualifier of no type of either value (a hand-made project) stays with the added types */
+  const checkedNames = new Set(items.filter((t) => stateOf(t) === 'Checked').map((t) => kid(t, 'type')?.text));
+  const ext = part('Extended', false);
+  for (const c of kids(te)) if (QUALIFIER_OF[c.local] && !checkedNames.has(QUALIFIER_OF[c.local]) && !items.some((t) => stateOf(t) === 'Extended' && kid(t, 'type')?.text === QUALIFIER_OF[c.local])) {
+    ext.children.push(...typeNodes(name, { ...te, children: [c] }).children);
+  }
+  out.push(el('xr:ExtendValue', [['xsi:type', 'v8:TypeDescription']], ext.children));
+  return el(name, [['xsi:type', 'xr:ExtendedProperty']], out);
 }
 
 const BACK_PREFIX = { Web: 'web', Style: 'style', Windows: 'win', System: 'sys', Palette: 'pal' };
@@ -267,8 +281,14 @@ function recordNodes(ctxKey, edt) {
       if (!(evs.has(f.toLowerCase()) ? info.ev?.with !== false : info.ev?.by ? evs.has(info.ev.by) : info.ev?.without)) continue;
       if (p === 'ExtendedConfigurationObject') { nodes.push(el(info.names, [], [], attrOf(edt, 'extendedConfigurationObject'))); continue; }
       const te = blk && kid(blk, `${f}Extension`);
-      // An empty type extension (<typeExtension/>): the dumps write no type.
-      if (te) { if (kids(te).length) nodes.push(typeFromExtension(info.names, te, ctxKey)); continue; }
+      // An empty type extension (<typeExtension/>): EDT keeps no trace of the base type. Designer writes an empty
+      // <Type/> for most borrowed defined types and filter criteria (111 of 179 defined types in 59 extensions;
+      // which ones depends on the base, not on the project) and none for other objects.
+      if (te) {
+        if (kids(te).length) nodes.push(typeFromExtension(info.names, te, ctxKey));
+        else if (p === 'Type' && (ctxKey === 'DefinedType' + ADOPTED || ctxKey === 'FilterCriterion' + ADOPTED)) nodes.push(el(info.names, [], []));
+        continue;
+      }
     }
     if (info.attr) {
       const v = es.length ? es[0].text : defFor(info, disc)?.attr;
@@ -283,6 +303,9 @@ function recordNodes(ctxKey, edt) {
       // A borrowed object decided by its evidence above: the default stands.
       const d = absentHere(info) || (info.defRare && !ad) ? undefined : defFor(info, disc);
       if (d) nodes.push(fromTemplate(d));
+      // An own object always has its Synonym, empty when EDT keeps none (15701 of 15701 in 59 extension dumps; a
+      // context learned only with synonyms has no default: a tabular section of ИТК_ИсследованиеЗначений).
+      else if (p === 'Synonym' && !ad) nodes.push(el(info.names, [], []));
       continue;
     }
     nodes.push(...propNodes(ctxKey, p, info, es));
@@ -399,20 +422,32 @@ function internalInfo(ctxKey, edt, names, thisNode) {
   // A borrowed object: the properties the extension adds to (Extended in its block) as property states.
   const blk = kid(edt, 'extension');
   const states = blk ? Object.keys(c?.gi || {}).filter((k) => k.startsWith('PS:'))
-    .filter((k) => kids(blk).some((e) => (e.local.toLowerCase() === k.slice(3).toLowerCase() && e.text === (c.gi[k].split('=>')[1] || 'Extended'))
+    // The rule is `EdtState=>DumpState`: the block's value is compared with its EDT side (a borrowed chart of characteristic types:
+    // Predefined Checked in EDT is Extended in the dump).
+    .filter((k) => kids(blk).some((e) => (e.local.toLowerCase() === k.slice(3).toLowerCase() && e.text === (c.gi[k].split('=>')[0] || 'Extended'))
       // A type the extension adds to (Extended types in <typeExtension>): its state is MultiState.
       || (e.local.toLowerCase() === `${k.slice(3).toLowerCase()}extension` && kids(e, 'types').some((t) => kid(t, 'state')?.text === 'Extended')))) : [];
   // A borrowed object always has one, empty when nothing else (КартаМаршрута of конфигурация В: commands, groups).
   // An external data processor or report: its contained object leads InternalInfo (mdo.mjs containedObjects).
   const contained = kids(edt, 'containedObjects').map((co) => el('xr:ContainedObject', [], [text('xr:ClassId', attrOf(co, 'classId')), text('xr:ObjectId', attrOf(co, 'objectId'))]));
-  if (!typesList.length && !thisNode && !states.length && !contained.length) return c?.info?.empty || ctxKey.endsWith(ADOPTED) || kid(edt, 'objectBelonging')?.text === 'Adopted' ? [el('InternalInfo')] : [];
+  // Properties the extension is notified of (Notify in the block: the object itself, a register's periodicity and write
+  // mode): their states follow the generated types and lead the other property states, in the block's order (7 of 7
+  // objects and forms in 59 extensions; ДанныеСостоянийСотрудников of VKDoc with three).
+  const notify = blk ? kids(blk).filter((e) => e.text === 'Notify').map((e) => e.local.charAt(0).toUpperCase() + e.local.slice(1))
+    .filter((p) => !states.includes(`PS:${p}`)) : [];
+  if (!typesList.length && !thisNode && !states.length && !contained.length && !notify.length) return c?.info?.empty || ctxKey.endsWith(ADOPTED) || kid(edt, 'objectBelonging')?.text === 'Adopted' ? [el('InternalInfo')] : [];
   const rank = (cat) => { const i = (c.giOrder || []).indexOf(cat); return i < 0 ? 1e3 : i; };
   const gts = [...typesList.map((t) => ({ t, cat: c?.edtKind?.[t.local] })), ...states.map((k) => ({ ps: k.slice(3), cat: k }))]
     .sort((a, b) => rank(a.cat) - rank(b.cat));
   const out = [...contained];
   if (thisNode) out.push(el('xr:ThisNode', [], [], thisNode));
+  const notifyStates = () => notify.map((p) => el('xr:PropertyState', [], [text('xr:Property', p), text('xr:State', 'Notify')]));
+  let notified = !notify.length;
   for (const { t, cat, ps } of gts) {
-    if (ps) { out.push(el('xr:PropertyState', [], [text('xr:Property', ps), text('xr:State', c.gi[cat].split('=>')[1] || 'Extended')])); continue; }
+    /* a type the extension adds to is MultiState in every dump, whatever the kind (18 of 18 in 6 extensions; an unlearned
+     * kind's rule would give Extended, which Designer 8.3.27 rejects) */
+    if (ps && !notified) { out.push(...notifyStates()); notified = true; }
+    if (ps) { out.push(el('xr:PropertyState', [], [text('xr:Property', ps), text('xr:State', TYPE_PROPS.has(ps) ? 'MultiState' : c.gi[cat].split('=>')[1] || 'Extended')])); continue; }
     const g = c.gi?.[cat] || '';
     if (!g) warn('guess', 'mdo-rev-generated-type', `${cat}: no learned name rule`);
     const name = g.startsWith('=') ? g.slice(1) : g.endsWith('|^') ? `${g.slice(0, -2)}.${[objectOwner, ...names].join('.')}` : `${g.slice(0, -1)}.${names.join('.')}`;
@@ -420,6 +455,7 @@ function internalInfo(ctxKey, edt, names, thisNode) {
       text('xr:TypeId', attrOf(t, 'typeId')), text('xr:ValueId', attrOf(t, 'valueTypeId')),
     ]));
   }
+  if (!notified) out.push(...notifyStates());
   return [el('InternalInfo', [], out)];
 }
 
@@ -517,8 +553,12 @@ const learnedStates = () => [...new Set(Object.entries(rev).filter(([k]) => k.en
 let fwdExt = null;
 function stateMapping(ctxKey, ps) {
   if (!fwdExt) { const f = path.join(here, 'schema', 'mdo.json'); fwdExt = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}; }
+  /* the forward schema maps the dump's state to EDT's (`MultiState=>-`: a type the extension adds is MultiState in
+   * the dump, no feature in EDT's block); this schema keeps it the other way round (`-=>MultiState`, DefinedType^A) */
   const m = fwdExt[ctxKey]?.ext?.state?.[`#${ps.slice(3)}`];
-  return m && m.includes('=>') && !m.startsWith('-') ? m : 'Extended=>Extended';
+  if (!m || !m.includes('=>')) return 'Extended=>Extended';
+  const [xml, edt] = m.split('=>');
+  return xml && xml !== '-' ? `${edt}=>${xml}` : 'Extended=>Extended';
 }
 /**
  * A learned borrowed context completed by the same rule: the head properties it never met (AccumulationRegister^A was
@@ -560,7 +600,13 @@ function adoptedFromOwn(ctxKey) {
   if (!tpl) return false;
   const props = {};
   for (const p of HEAD) props[p] = headProp(tpl, p);
-  for (const p of own.xmlOrder) if (!HEAD.includes(p)) props[p] = evidenceOnly(own.props[p]);
+  // A property every learned borrowed context writes whatever EDT has (TemplateType of Document.Template and
+  // Report.Template) is written so here too: a borrowed common template has its TemplateType (2 of 2 in 59 extensions).
+  const always = (p) => {
+    const seen = learned.map(([, c]) => c.props?.[p]).filter(Boolean);
+    return seen.length > 0 && seen.every((i) => i.ev && i.ev.with !== false && i.ev.without);
+  };
+  for (const p of own.xmlOrder) if (!HEAD.includes(p)) props[p] = always(p) ? { ...own.props[p], ev: { with: true, without: true } } : evidenceOnly(own.props[p]);
   const at = own.xmlOrder.indexOf('Comment');
   const xmlOrder = ['ObjectBelonging', ...own.xmlOrder.slice(0, at + 1), 'ExtendedConfigurationObject', ...own.xmlOrder.slice(at + 1)]
     .filter((p, i, a) => props[p] && a.indexOf(p) === i);
@@ -571,6 +617,10 @@ function adoptedFromOwn(ctxKey) {
   return true;
 }
 
+/** A kind whose objects have children keeps an empty ChildObjects without them: Designer reads it as expected, and rejects
+ * an object without it ("ожидаемое ChildObjects": a borrowed report of no forms or templates, though the 80 learned had some). */
+const hasChildren = (c) => ((c?.co?.empty || 0) + (c?.co?.full || 0)) > 0 && ((c.co.empty || 0) + (c.co.full || 0)) >= (c.co.none || 0);
+
 function objectNode(ctxKey, kind, e, names, objRel, files) {
   const k = adoptedKey(ctxKey, e);
   const c = rev[k];
@@ -578,7 +628,7 @@ function objectNode(ctxKey, kind, e, names, objRel, files) {
   const inner = [...internalInfo(k, e, names), el('Properties', [], r.nodes)];
   const co = childObjects(ctxKey, e, names, objRel, files);
   if (co.length) inner.push(el('ChildObjects', [], co));
-  else if (c?.co?.empty && (c.co.empty >= (c.co.none || 0))) inner.push(el('ChildObjects'));
+  else if (hasChildren(c)) inner.push(el('ChildObjects'));
   return el(kind, [['uuid', attrOf(e, 'uuid')]], inner);
 }
 
@@ -672,9 +722,18 @@ function accountsNode(p, e, edt) {
 function content(edt) {
   const cs = kids(edt, 'content');
   if (!cs.length) return null;
-  return el('ExchangePlanContent', [EXT_NS, XR, XS, XSI, ['version', '2.20']], cs.map((c) => el('Item', [], [
+  const items = cs.map((c) => el('Item', [], [
     text('Metadata', kid(c, 'mdObject')?.text ?? ''), text('AutoRecord', kid(c, 'autoRecord')?.text ?? 'Deny'),
-  ])));
+  ]));
+  // An extension's plan: the items it changes (their block marks the object Extended) are listed again with State
+  // Modify, as mdo.mjs exchangeContent reads them (БР_ОбменСБитрикс24 of AT, VKDoc of AT).
+  const modified = cs.filter((c) => kid(kid(c, 'extension') || { children: [] }, 'mdObject')?.text === 'Extended');
+  if (modified.length) {
+    items.push(el('ExtensionProperty', [], modified.map((c) => el('Item', [], [
+      text('Metadata', kid(c, 'mdObject')?.text ?? ''), text('State', 'Modify'),
+    ]))));
+  }
+  return el('ExchangePlanContent', [EXT_NS, XR, XS, XSI, ['version', '2.20']], items);
 }
 
 /** AccumulationRegister <aggregates> -> Ext/Aggregates.xml: every register dimension, true where the aggregate uses it. */
@@ -715,6 +774,7 @@ export function mdoToXml({ src, rel }) {
   objectOwner = rel.split('/').length > 4 ? rel.split('/')[1] : null;
   srcRoot = src;
   targetFmt = projectFormat(src);
+  useAnyRefOf(src);
   const parts = rel.split('/');
   const name = nameOf(edt);
   // Subsystems/A/Subsystems/B/B.mdo -> Subsystems/A/Subsystems/B.xml
@@ -727,7 +787,7 @@ export function mdoToXml({ src, rel }) {
   const co = childObjects(cls, edt, [name], objRel, files);
   const c = rev[k];
   if (co.length) inner.push(el('ChildObjects', [], co));
-  else if (c?.co?.empty && (c.co.empty >= (c.co.none || 0))) inner.push(el('ChildObjects'));
+  else if (hasChildren(c)) inner.push(el('ChildObjects'));
   const body = el(cls, [['uuid', attrOf(edt, 'uuid')]], inner);
   files.unshift({ path: `${objRel}.xml`, data: serializeXml(el('MetaDataObject', MD_NS, [body])) });
   const h = help(edt);

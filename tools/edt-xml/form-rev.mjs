@@ -18,7 +18,7 @@ import { unfold85 } from './form-rev-85.mjs';
 import { warn } from './warn.mjs';
 import { isExtensionProject, pictureTransparent } from './mdo-ext.mjs';
 import { makePathMarker } from './form-paths.mjs';
-import { formatOfProject, pickMode, projectModeNum } from './modes.mjs';
+import { formatOfProject, pickMode, projectModeNum, useAnyRefOf } from './modes.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let rev = null;
@@ -67,12 +67,27 @@ const text = (name, v) => el(name, [], [], v === '' || v === undefined ? undefin
 const COMPANION = { ContextMenu: 'contextMenu', ExtendedTooltip: 'extendedTooltip', AutoCommandBar: 'autoCommandBar',
   SearchStringAddition: 'searchStringAddition', ViewStatusAddition: 'viewStatusAddition', SearchControlAddition: 'searchControlAddition' };
 
+/**
+ * A localized string no learned template takes, its items as they are: a language with an empty code
+ * (КлеверенсТСД_ОсновнаяОбработка of CleverenceMainExtension: <key></key>, 4 titles in 2 forms). Null for other values.
+ */
+function localString(p, ns) {
+  if (!ns.every((n) => n.children.length === 2 && kid(n, 'key') && kid(n, 'value'))) return null;
+  return el(p, [], ns.map((n) => el('v8:item', [], [text('v8:lang', kid(n, 'key').text), text('v8:content', kid(n, 'value').text)])));
+}
+
 /** One property: EDT nodes of a feature -> XML element(s), by hand or by learned template. */
 function propNodes(key, wf, pi, ns) {
   const p = pi.p;
   const e0 = ns[0];
   if (pi.attr) return { attr: [p, e0.text] };
   if (isTypeNode(e0)) return [typeNodes(p, e0)];
+  // A color EDT could not resolve (<color/>: a palette color of the base that the extension does not borrow,
+  // an extension of another configuration 8.5, 2 of 2): Designer's reference is lost, and an empty color is no value to load.
+  if (ns.length === 1 && attrOf(e0, 'type') === 'core:ColorRef' && !kid(e0, 'color')?.text) {
+    warn('loss', 'form-rev-unresolved-color', `${key} ${p}: EDT keeps no color, none written`);
+    return [];
+  }
   const ui = ns.length === 1 ? uiNode(p, e0) : null;
   if (ui) return [ui];  if (/^ChoiceList$/.test(p) && ns.every((n) => kid(n, 'value'))) return [choiceListBack(p, ns)];
   if (p === 'ChoiceParameters') return [choiceParametersBack(p, ns)];
@@ -106,12 +121,14 @@ function propNodes(key, wf, pi, ns) {
       if (!t) { miss(`${key} ${wf} rep`); return null; }
       return fillTpl(t, slots);
     });
-    if (items.includes(null)) return [];
+    if (items.includes(null)) { const ls = localString(p, ns); return ls ? [ls] : []; }
     return [el(pi.rep.n, pi.rep.a.map((q) => [...q]), items)];
   }
   const { sig, slots } = edtSig(ns);
   const t = pi.tpl[sig];
   if (t) return [fillTpl(t, slots)];
+  const ls = localString(p, ns);
+  if (ls) return [ls];
   miss(`${key} ${wf}`);
   if (ns.length === 1 && !e0.children.length) return [text(p, e0.text)];
   return [];
@@ -133,6 +150,22 @@ function record(key, pi, n) {
   const tname = tv && kid(tv, 'value')?.text;
   const vi = tname && !tname.includes('.') ? node.children.findIndex((c) => c.name === 'dcssch:value') : -1;
   if (vi >= 0) node.children[vi] = Object.assign(el('dcssch:value', [['xsi:type', 'v8:Type']]), { dq: { ns: 'http://v8.1c.ru/8.2/data/types', local: tname } });
+  // Input parameters of plain values no learned template takes (a list parameter's БыстрыйВыбор in another
+  // configuration): items of parameter and value, before <use>, as form-dcs.mjs inputParameters reads them.
+  const ip = kid(n, 'inputParameters');
+  if (ip && !node.children.some((c) => c.name === 'dcssch:inputParameters')) {
+    const items = kids(ip, 'items').map((i) => {
+      const v = kids(i, 'values')[0];
+      const tv = v && typedBack('dcscor:value', v);
+      return tv && el('dcscor:item', [], [
+        ...(kid(i, 'use')?.text === 'false' ? [el('dcscor:use', [], [], 'false')] : []),
+        el('dcscor:parameter', [], [], kid(kid(i, 'parameter') || { children: [] }, 'value')?.text ?? ''), tv]);
+    });
+    if (items.length && items.every(Boolean)) {
+      const at = node.children.findIndex((c) => c.name === 'dcssch:use');
+      node.children.splice(at < 0 ? node.children.length : at, 0, el('dcssch:inputParameters', [], items));
+    } else warn('drop', 'form-rev-dcs-input-parameters', `${pi.p}: input parameters of an unknown value kind`);
+  }
   return node;
 }
 let curCtx = null;
@@ -454,6 +487,17 @@ function body(key, tag, e, kind, ctx, asSettings = false) {
     }
     emitProp(n);
   }
+  // A table bound to no data has no command set: Designer writes none (no Table without DataPath has one: 950 in the
+  // borrowed forms of 8 extensions, 7 in конфигурация А) and rejects one on load ("Неверное имя команды элемента формы").
+  // EDT keeps the base form's set in a borrowed form whose attribute the extension does not borrow (РаботаСФайлами.
+  // ПрисоединенныйФайл: ЭлектронныеПодписи without its ValueTable).
+  if (tag === 'Table' && !key.includes('>') && !asSettings && !out.some((n) => n.name === 'DataPath')) {
+    const at = out.findIndex((n) => n.name === 'CommandSet');
+    if (at >= 0) {
+      warn('loss', 'form-rev-unbound-table-commands', `${name}: a table without DataPath keeps no excluded commands (${out[at].children.length})`);
+      out.splice(at, 1);
+    }
+  }
   if (key.startsWith('GraphicalSchemaField')) {
     const back = { AlignHLeft: 'AlignLeft', AlignHCenter: 'AlignCenter', AlignHRight: 'AlignRight' };
     for (const n of out) if (n.name === 'CommandSet') for (const c of n.children) if (back[c.text]) c.text = back[c.text];
@@ -584,10 +628,10 @@ function transparentPicture(src, ref) {
   const k = `${src}|${m[1]}`;
   if (!pictureCache.has(k)) {
     const file = path.join(src, 'CommonPictures', m[1], `${m[1]}.mdo`);
-    // A picture of the base configuration, referenced by an extension: the dumps load it transparent (8 of 8);
-    // the extension's own picture: transparent in 55 of 66 references; a borrowed one follows its transparent pixel.
-    // The rest is not kept by EDT (xml-keep.mjs brings it back).
-    pictureCache.set(k, fs.existsSync(file) ? pictureTransparent(fs.readFileSync(file, 'utf8'), isExtensionProject(src)) : isExtensionProject(src));
+    // A picture follows its transparent pixel (mdo-ext.mjs pictureTransparent). A picture of the base configuration
+    // the extension does not borrow loads opaque: 56 of 57 references in 59 extensions (8 of 8 transparent in the
+    // first sample). The rest is not kept by EDT (xml-keep.mjs brings it back).
+    pictureCache.set(k, fs.existsSync(file) ? pictureTransparent(fs.readFileSync(file, 'utf8')) : false);
   }
   return pictureCache.get(k);
 }
@@ -693,6 +737,19 @@ function baseFormLines(data) {
   return [`\t<BaseForm${version}>`, ...body.map((l) => (/^\t+</.test(l) ? `\t${l}` : l)), '\t</BaseForm>'];
 }
 
+/** Base form lines given the kind properties of the written form, in its place: before the element that follows them there. */
+function withKindOf(base, lines) {
+  const kind = lines.filter((l) => EXT_INFO_PROPS.test(l));
+  const rest = base.filter((l) => !EXT_INFO_PROPS.test(l.slice(1)));
+  if (!kind.length) return rest;
+  const after = lines[lines.lastIndexOf(kind[kind.length - 1]) + 1] ?? '';
+  const tag = /^\t<(\w+)/.exec(after)?.[1] ?? 'AutoCommandBar';
+  let at = rest.findIndex((l) => l.startsWith(`\t\t<${tag}>`) || l.startsWith(`\t\t<${tag} `) || l === `\t\t<${tag}/>`);
+  if (at < 0) at = rest.findIndex((l) => /^\t\t<(?:AutoCommandBar|Events|ChildItems|Attributes)\b/.test(l));
+  if (at < 0) at = rest.length - 1;
+  return [...rest.slice(0, at), ...kind.map((l) => `\t${l}`), ...rest.slice(at)];
+}
+
 export { isExtensionProject };
 
 /** Converter entry: { src, rel } (rel = Form.form relative to src) -> [{ path, data }]. */
@@ -711,12 +768,33 @@ export function warmFormRev(extension, external = false) {
 /** A form of an external data processor or report (ExternalDataProcessors/<name>/Forms/...). */
 const isExternalForm = (rel) => /^External(?:DataProcessors|Reports)\//.test(rel);
 
+const DCS_SCHEMA = 'http://v8.1c.ru/8.1/data-composition-system/schema';
+/** A dcssch element no ancestor declares the prefix for (a dynamic list's parameter, whose fields EDT lost: the fields
+ * declare it each for itself) is written as Designer writes it there: unprefixed, the schema the default namespace of
+ * each child (an extension of another configuration; Designer rejected "Namespace prefix dcssch on name is not defined"). */
+function undeclaredSchemaPrefix(n, declared, inSchema = false) {
+  if (!n || typeof n !== 'object' || !Array.isArray(n.children)) return;
+  const own = (n.attrs || []).filter(([k]) => k.startsWith('xmlns:')).map(([k]) => k.slice(6));
+  const scope = own.length ? new Set([...declared, ...own]) : declared;
+  let schema = inSchema;
+  if (typeof n.name === 'string' && n.name.startsWith('dcssch:') && !scope.has('dcssch')) {
+    n.name = n.name.slice(7);
+    if (!inSchema) n.attrs = [['xmlns', DCS_SCHEMA], ...(n.attrs || [])];
+    schema = true;
+  }
+  for (const c of n.children) undeclaredSchemaPrefix(c, scope, schema && c?.name?.startsWith?.('dcssch:'));
+}
+
 export function formToXml({ src, rel }) {
   warmFormRev(isExtensionProject(src), isExternalForm(rel));
+  useAnyRefOf(src);
   // A borrowed form of an extension: the base configuration's form (BaseForm/Form.form) is converted first
   // and goes into <BaseForm> at the end of the own form, one tab deeper (inverse of form-files.mjs splitBaseForm).
   const baseRel = rel.replace(/Form\.form$/, 'BaseForm/Form.form');
   const base = fs.existsSync(path.join(src, ...baseRel.split('/'))) ? baseFormLines(formToXml({ src, rel: baseRel })[0].data) : null;
+  // EDT keeps no kind of the base form (no extInfo): the dumps give it the kind of the borrowed form (599 of 615 base forms
+  // in 59 extensions; a document's base form without AutoTime made Designer reject its AfterWrite).
+  const baseKindless = base && !/\n  <extInfo /.test(fs.readFileSync(path.join(src, ...baseRel.split('/')), 'utf8'));
   projectCompat = compatOfProject(src);
   const format = formatOfProject(src, projectCompat);
   projectMode = projectModeNum(format, projectCompat);
@@ -755,6 +833,7 @@ export function formToXml({ src, rel }) {
   ganttTablePaths(root);
   root.attrs = [...rootAttrsIn(rootAttrsOf(src), format), ...root.attrs.filter(([k]) => k !== 'name' && k !== 'id')];
   fixPictures(root, src, dir);
+  undeclaredSchemaPrefix(root, new Set(root.attrs.filter(([k]) => k.startsWith('xmlns:')).map(([k]) => k.slice(6))));
   // Paths of dynamic lists the dump could not resolve get their ~ back (form-paths.mjs).
   {
     const fe = edt.children?.[0]?.local === 'Form' ? edt.children[0] : edt;
@@ -784,7 +863,7 @@ export function formToXml({ src, rel }) {
   renameSchemeCommands(root, schemeFields, 'CommandName', { AlignHLeft: 'AlignLeft', AlignHCenter: 'AlignCenter', AlignHRight: 'AlignRight' });
   const lines = ['<?xml version="1.0" encoding="UTF-8"?>'];
   write(root, '', lines);
-  if (base) lines.splice(lines.length - 1, 0, ...base);
+  if (base) lines.splice(lines.length - 1, 0, ...(baseKindless ? withKindOf(base, lines) : base));
   const data = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(lines.join('\r\n'), 'utf8')]);
   const outPath = rel.replace(/\/Form\.form$/, '/Ext/Form.xml');
   return [{ path: outPath, data }];

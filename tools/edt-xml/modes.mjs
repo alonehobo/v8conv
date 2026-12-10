@@ -70,3 +70,23 @@ export function externalDumpMode(root) {
 
 /** XML format of a Configurator file (the version of its root element), undefined when absent. */
 export const formatOfXml = (text) => /^﻿?\s*(?:<\?xml[^>]*\?>\s*)?<[^>]*?\sversion="(\d+\.\d+)"/.exec(text)?.[1];
+
+/**
+ * Designer's spelling of the type "any infobase reference", which EDT keeps as AnyRef: AnyIBRef from compatibility
+ * mode 8.3.24, AnyRef below (59 extensions: 27 of 27 with the type; БП 2.0 at 8.2.16). An extension takes the
+ * configuration's mode it keeps, else its own (an extension of another configuration: own 8.3.12, configuration's 8.3.27,
+ * AnyIBRef). Read once per project, set for the object being converted.
+ */
+const anyRefBySrc = new Map();
+let anyRef = 'cfg:AnyIBRef';
+export function useAnyRefOf(src) {
+  if (!anyRefBySrc.has(src)) {
+    let t = '';
+    try { t = fs.readFileSync(path.join(src, 'Configuration', 'Configuration.mdo'), 'utf8'); } catch { /* an external object */ }
+    const m = /<compatibilityMode>(\d+\.\d+\.\d+)</.exec(t) || /<configurationExtensionCompatibilityMode>(\d+\.\d+\.\d+)</.exec(t);
+    anyRefBySrc.set(src, m && compatNum(m[1]) < 8003024 ? 'cfg:AnyRef' : 'cfg:AnyIBRef');
+  }
+  anyRef = anyRefBySrc.get(src);
+}
+/** The text of a v8:TypeSet the learned table spells cfg:AnyIBRef, in the current project's spelling. */
+export const anyRefText = (text) => (text === 'cfg:AnyIBRef' ? anyRef : text);

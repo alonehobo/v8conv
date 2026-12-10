@@ -347,13 +347,25 @@ function record(ctxKey, f, x, state, extra = [], info = null, inAdopted = false)
   return el(f, attrs, afterExtension(ctxKey, ordered(ctxKey, [...nodes, ...(own?.children.length ? [own] : []), ...extra], nodes.length)));
 }
 
-/** <type> of a borrowed object -> <typeExtension>: its types, Checked, or Extended when the extension adds them. */
+/**
+ * <type> of a borrowed object -> <typeExtension>: its types, Checked, or Extended when the extension adds them. An
+ * xr:ExtendedProperty with a CheckValue lists the checked types too, before the added ones (EDT keeps a type in both
+ * values twice); the qualifiers, written in both values, once.
+ */
 function typeExtension(f, x) {
   const extended = attrOf(x, 'type') === 'xr:ExtendedProperty';
-  const src = extended ? kid(x, 'ExtendValue') || { children: [] } : x;
-  // As a type description, each type with its state; the qualifiers as in <type>.
-  const [t] = convertType(f, src);
-  t.children = t.children.map((c) => (c.name !== 'types' ? c : el('types', [], [el('state', [], [], extended ? 'Extended' : 'Checked'), el('type', [], [], c.text)])));
+  const parts = extended ? [[kid(x, 'CheckValue'), 'Checked'], [kid(x, 'ExtendValue'), 'Extended']].filter(([v]) => v) : [[x, 'Checked']];
+  if (!parts.length) parts.push([{ children: [] }, 'Extended']);
+  const types = [], quals = [], seen = new Set();
+  for (const [src, state] of parts) {
+    const [t] = convertType(f, src);
+    for (const c of t.children) {
+      if (c.name === 'types') types.push(el('types', [], [el('state', [], [], state), el('type', [], [], c.text)]));
+      else if (!seen.has(c.name)) { seen.add(c.name); quals.push(c); }
+    }
+  }
+  const [t] = convertType(f, parts[0][0]);
+  t.children = [...types, ...quals];
   return t;
 }
 
