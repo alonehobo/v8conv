@@ -1,0 +1,30 @@
+{
+  "_comment": "Скопируйте этот файл в settings_v8conv.json и укажите пути своего проекта. Поля с префиксом _ служат комментариями и игнорируются скриптами.",
+
+  "_XML_PATCH_REPO": "Абсолютный путь к корню Git-репозитория с XML-выгрузкой Конфигуратора (обязательный параметр, например: C:\\repo\\my-project-xml).",
+  "XML_PATCH_REPO": "",
+
+  "_EDT_MIRROR_PATCH_REPO": "Абсолютный путь к корню Git-репозитория с проектами 1C:EDT (обязательный параметр, например: C:\\repo\\my-project-edt).",
+  "EDT_MIRROR_PATCH_REPO": "",
+
+  "_CF_PATCH_XML": "Путь к каталогу XML-выгрузки основной конфигурации (относительно XML_PATCH_REPO или абсолютный). Можно оставить пустым, если CF не конвертируется.",
+  "CF_PATCH_XML": "src\\cf",
+
+  "_CFE_PATCH_XML": "Путь к каталогу XML-выгрузки расширения (относительно XML_PATCH_REPO или абсолютный). Можно оставить пустым, если CFE не конвертируется.",
+  "CFE_PATCH_XML": "src\\cfe\\MyExtension",
+
+  "_CF_EDT_MIRROR_PATCH_XML": "Путь к каталогу EDT-проекта основной конфигурации (относительно EDT_MIRROR_PATCH_REPO или абсолютный, без суффикса \\src).",
+  "CF_EDT_MIRROR_PATCH_XML": "MyConfig",
+
+  "_CFE_EDT_MIRROR_PATCH_XML": "Путь к каталогу EDT-проекта расширения (относительно EDT_MIRROR_PATCH_REPO или абсолютный, без суффикса \\src).",
+  "CFE_EDT_MIRROR_PATCH_XML": "Extensions\\MyConfig.MyExtension",
+
+  "_TEMP_PATCH_V8CONV": "Базовый каталог для временных файлов и логов warnings_*.json. Если пусто (\"\"), по умолчанию используется системный %TEMP%.",
+  "TEMP_PATCH_V8CONV": "",
+
+  "_BASE_PROJECT_NAME_EDT": "Имя базового EDT-проекта основной конфигурации для --base-project при xml2edt расширения (нужно для ссылки на базу в DT-INF/PROJECT.PMF). Если пусто, флаг не передается.",
+  "BASE_PROJECT_NAME_EDT": "MyConfig",
+
+  "_SMART_EOL_NORMALIZATION": "Умная нормализация концов строк (строго boolean: true или false, по умолчанию true): при xml2edt сохраняет исходные EOL измененных файлов из HEAD EDT-репозитория, при edt2xml приводит записанные .bsl к UTF-8 BOM + CRLF.",
+  "SMART_EOL_NORMALIZATION": true
+}

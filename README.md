@@ -205,6 +205,15 @@ v8conv xml2edt dump edt/Base --mirror
 v8conv xmltrip dump work
 ```
 
+## Синхронизация XML ⇄ EDT по коммитам
+
+Для команды, которая ведёт XML-выгрузку и проект EDT в двух Git-репозиториях, в [`scripts/v8conv/`](scripts/v8conv/README.md) лежат обёртки над `xml2edt` и `edt2xml`. Пути проекта задаются в `settings_v8conv.json`. Можно перенести всю конфигурацию или расширение (`cf`, `cfe`, `all`) либо только объекты, затронутые коммитами (`commit=<hash[,hash2]|A..B>`, через `--objects`). При переносе в EDT концы строк записанных файлов сохраняются такими, как в `HEAD`.
+
+```bat
+scripts\v8conv\convert_from_xml_to_edt_v8conv.bat commit=a1b2c3d4
+scripts\v8conv\convert_from_edt_to_xml_v8conv.bat cf
+```
+
 ## Замеры
 
 Конфигурация «Управление торговлей» 11.6.2.72 из каталога шаблонов: CF 0,84 ГБ, выгрузка 51 683 файла (1,9 ГБ), проект EDT 43 096 файлов (2,0 ГБ). Машина — 16 логических ядер, 32 ГБ памяти, SSD; Node.js 24. Для сравнения — консольный 1C:EDT (`1cedtcli`, команды `import` и `export`, куча `-Xmx6g`) на той же выгрузке.
