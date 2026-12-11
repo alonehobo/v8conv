@@ -649,6 +649,56 @@ function markPaths(node, mark, items = itemPaths(node)) {
   } else if (PATH_TAGS.has(node.name) && leaf) node.text = mark(node.text);
   for (const c of node.children || []) markPaths(c, mark, items);
 }
+// Commands of a dynamic list (and of the documents it lists) and the subset that is never an object form's command.
+const LIST_DATA_COMMANDS = new Set(['Create', 'CreateFolder', 'Copy', 'Change', 'Delete', 'SetDeletionMark', 'Refresh', 'Find',
+  'CancelSearch', 'ListSettings', 'OutputList', 'Post', 'UndoPosting', 'PostAndClose', 'Write', 'WriteAndClose', 'Reread',
+  'ShowInList', 'Activate', 'Execute', 'ExecuteAndClose']);
+const LIST_ONLY_COMMANDS = new Set(['Create', 'CreateFolder', 'Change', 'Refresh', 'Find', 'CancelSearch', 'ListSettings', 'OutputList']);
+// Owners whose forms have no object of their own that could delete, copy or mark (a data processor, a report, a common form).
+const NO_OBJECT_COMMANDS = new Set(['DataProcessors', 'Reports', 'CommonForms']);
+
+/**
+ * A form of an extension (or its base form) that does not borrow its main attribute: Designer 8.3.27 resolves neither a
+ * title path through that attribute nor the commands of a dynamic list ("Неверный путь к данным", "Неверное имя команды
+ * элемента формы"; issue 7). A list's commands need a table bound to the list in the form itself (synthetic check: a
+ * root Delete of a list form without that table is refused even in the base configuration); the commands of the base's
+ * object (Write of a constants set, Delete of a catalog item) stay valid. EDT keeps the base form's paths and set.
+ * Designer itself writes a path through an attribute it does not borrow by ids (1/0:<uuid>/100000000), which EDT keeps
+ * as it is: such a path is left alone, and so is the current row of a table (Items.Список.CurrentData.Наименование).
+ * Without the base configuration neither can be resolved, so both are left out. A project of 8.5 keeps its commands: the
+ * 8.5.1 dump of an extension writes a list's CreateFolder there (the platform not checked).
+ */
+function unborrowedMainData(root, rel) {
+  const attrs = root.children.find((c) => c.name === 'Attributes')?.children.filter((c) => c.name === 'Attribute') ?? [];
+  const names = new Set(attrs.map((a) => (a.attrs.find(([k]) => k === 'name')?.[1] ?? '').toLowerCase()));
+  const titles = [];
+  const walk = (n) => {
+    for (const c of n.children || []) {
+      if (c.name === 'TitleDataPath' && typeof c.text === 'string') {
+        const head = c.text.replace(/^~/, '').split('.')[0];
+        if (head && !/^\d|\//.test(c.text.replace(/^~/, '')) && !/^(?:Items|Элементы)$/i.test(head) && !names.has(head.toLowerCase())) titles.push([n, c]);
+      } else if (c.name !== 'Attributes') walk(c);
+    }
+  };
+  walk(root);
+  for (const [n, c] of titles) {
+    n.children = n.children.filter((x) => x !== c);
+    warn('loss', 'form-rev-unborrowed-title-path', `${rel}: ${c.text}: the form has no attribute ${c.text.replace(/^~/, '').split('.')[0]}, title path left out`);
+  }
+  if (projectV85 || attrs.some((a) => a.children.some((c) => c.name === 'MainAttribute' && c.text === 'true'))) return;
+  const set = root.children.find((c) => c.name === 'CommandSet');
+  if (!set) return;
+  const cmds = set.children.map((c) => c.text);
+  const owner = rel.split('/')[0];
+  const listed = cmds.some((c) => LIST_ONLY_COMMANDS.has(c))
+    || (NO_OBJECT_COMMANDS.has(owner) && cmds.some((c) => c === 'Copy' || c === 'Delete' || c === 'SetDeletionMark'));
+  if (!listed) return;
+  const gone = cmds.filter((c) => LIST_DATA_COMMANDS.has(c));
+  set.children = set.children.filter((c) => !LIST_DATA_COMMANDS.has(c.text));
+  if (!set.children.length) root.children = root.children.filter((c) => c !== set);
+  warn('loss', 'form-rev-unborrowed-list-commands', `${rel}: commands of a dynamic list the form does not borrow left out (${gone.join(', ')})`);
+}
+
 /** Table items of a form with the attribute they show (a path of one segment). */
 function itemPaths(root) {
   const out = new Map();
@@ -846,6 +896,7 @@ export function formToXml({ src, rel }) {
     }
     if (lists.size) markPaths(root, makePathMarker(src, lists));
   }
+  if (ctx.extension) unborrowedMainData(root, rel);
   fixDynamicNames(root, 1);
   // A borrowed form (and its base) whose command bar EDT names FormCommandBar: the dumps keep it unnamed (6 of 6;
   // a named bar of a borrowed form is always the base configuration's own name).

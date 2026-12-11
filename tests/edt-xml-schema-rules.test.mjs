@@ -60,7 +60,7 @@ const CODE_ALLOWED = new Set([
   "'cbab57f2-a0f3-4f0a-89ea-4cb19570ab75'", "'b2735bd3-d822-4430-ba59-c9e869693b24'", "'8e10648b-f52d-4ec2-b4dd-87de33778d95'",
   "'00000000-0000-0000-0000-000000000000'",
   // The platform's name of an automatic chart series; the form's items and current data in both languages.
-  "'Сводная'", '/^~?(?:Items|Элементы)\\.([^.~]+)\\.(?:CurrentData|ТекущиеДанные)\\.([^~.]+)$/',
+  "'Сводная'", '/^~?(?:Items|Элементы)\\.([^.~]+)\\.(?:CurrentData|ТекущиеДанные)\\.([^~.]+)$/', '/^(?:Items|Элементы)$/i',
 ]);
 test('the converter code holds no name or id of a configuration', () => {
   const code = path.join(dir, '..');
