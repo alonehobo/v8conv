@@ -1,6 +1,6 @@
 {
   "name": "v8conv",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "1C:Enterprise binaries (.cf .cfe .epf .erf) <-> Designer XML dump <-> 1C:EDT project, without the platform or EDT",
   "license": "MIT",
   "repository": {
