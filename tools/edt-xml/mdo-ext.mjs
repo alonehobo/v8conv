@@ -24,6 +24,23 @@ export const extFeature = (ctxKey, p) => (isExtType(p) ? `${featureOf(ctxKey, p.
 export const propertyStates = (info) => (info ? kids(info, 'PropertyState').map((s) => ({ property: kid(s, 'Property')?.text ?? '', state: kid(s, 'State')?.text ?? '' })) : []);
 /** Learned state key of a property: an empty one (`<DefaultRoles/>`) is learned apart, as `P=`. */
 export const extStateKey = (p) => (p.el && !p.el.children.length && !p.el.text ? `${p.local}=` : p.local);
+/** A learned state of an extension in the 8.5 mode: `P@85`, where EDT marks more (auxiliary forms Extended). */
+export const V85 = '@85';
+const versions = new Map();
+export function isV85Extension(root) {
+  if (!versions.has(root)) {
+    const f = path.join(root, 'Configuration.xml');
+    versions.set(root, fs.existsSync(f) && /<ConfigurationExtensionCompatibilityMode>Version8_5/.test(fs.readFileSync(f, 'utf8')));
+  }
+  return versions.get(root);
+}
+const PARTS = new Set(['ParentConfigurations', 'ManagedApplicationModule', 'SessionModule', 'ExternalConnectionModule', 'OrdinaryApplicationModule', 'Help',
+  'MobileClientSignature', 'CommandInterface', 'MainSectionCommandInterface', 'HomePageWorkArea', 'MainSectionPicture', 'ClientApplicationInterface', 'Logo', 'Splash']);
+/** A part of the extension's configuration named in its states while the dump has no such file: EDT keeps nothing of it. */
+export function hasNoPart(root, name) {
+  const dir = path.join(root, 'Ext');
+  return PARTS.has(name) && !(fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f.replace(/\..*$/, '') === name));
+}
 /** The base object's id: written as the extendedConfigurationObject attribute. */
 export const baseObjectId = (props) => props.find((p) => p.local === 'ExtendedConfigurationObject')?.el?.text;
 

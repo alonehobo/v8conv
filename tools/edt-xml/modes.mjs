@@ -12,6 +12,10 @@ export const compatNum = (v) => { const [a, b, c] = String(v).split('.').map(Num
 /** The format a platform of that mode writes: also the format the reverse converter writes. */
 export const formatFor = (compat) => (compat >= 8005000 ? '2.21' : '2.20');
 const formatNum = (f) => { const [a, b] = String(f).split('.').map(Number); return a * 100 + b; };
+/** The format is of platform 8.5 (2.21 and later). Compared as numbers: as text "2.9" comes after "2.21". */
+export const isFormat85 = (f) => formatNum(f ?? '2.20') >= 221;
+/** The dump's format is one the converter knows: 2.22 (8.5.4) is the last. */
+export const isKnownFormat = (f) => /^2\.\d+$/.test(f) && formatNum(f) <= 222;
 
 /** A mode as one number: the format outweighs any distance of compatibility modes. */
 export function modeKeyNum(key) {
@@ -63,7 +67,7 @@ export function externalDumpMode(root) {
     const text = fs.readFileSync(path.join(root, f), 'utf8').slice(0, 2048);
     if (!/<MetaDataObject\b[^>]*>\s*<External(?:DataProcessor|Report)\b/.test(text)) continue;
     const format = formatOfXml(text);
-    return { format, compat: format >= '2.21' ? 8005001 : 8003027 };
+    return { format, compat: isFormat85(format) ? 8005001 : 8003027 };
   }
   return null;
 }

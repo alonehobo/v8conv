@@ -21,6 +21,7 @@
 // --hash=<json>   strict unpack to raw SHA-256 digests without writing XML; also supports --version-proof
 // --hashes=<json> save raw SHA-256 digests during a strict unpack that also needs the XML files
 // --notes    a file for every note (the console shows the first 40)
+// Exit code: 0 everything carried over, 1 an error, 2 a bad call, 3 written with notes (part of the data is not carried over)
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -32,7 +33,7 @@ import { unpack as unpackConfigurationFile, requireEmptyExport, exportConfigurat
 const require = createRequire(import.meta.url);
 globalThis.window = globalThis;
 if (!globalThis.DOMParser) globalThis.DOMParser = DOMParser;
-const C = require('../web/v8-container.js');
+const { exportPath } = require('../web/v8-unpack-reader.js');
 const X = require('../web/v8-export.js');
 require('../web/v8-form-export.js');
 require('../web/v8-cf-rules.js');
@@ -54,8 +55,10 @@ function walk(dir, base = dir, out = []) {
 const madeFolders = new Set();
 function writeTree(out, files, onWritten) {
     let n = 0;
-    for (const [name, data] of Object.entries(files)) {
-        const p = path.join(out, name), folder = path.dirname(p);
+    // The names come from the binary: every one is checked to stay in the folder before the first is written.
+    const list = Object.entries(files).map(([name, data]) => [name, data, exportPath(out, name)]);
+    for (const [name, data, p] of list) {
+        const folder = path.dirname(p);
         if (!madeFolders.has(folder)) {
             fs.mkdirSync(folder, { recursive: true });
             madeFolders.add(folder);
@@ -213,6 +216,8 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process
         for (const message of warnings) console.log(message);
         for (const n of res.notes.slice(0, 40)) console.log('  ' + n);
         if (res.notes.length > 40) console.log(`  … ещё ${res.notes.length - 40}`);
+        // 3: the file is written, but not everything was carried over (docs/v8conv.md)
+        if (res.notes.length) process.exitCode = 3;
     } catch (e) {
         console.error(typeof e?.code === 'string' && /^OWN_(?:PACK|UNPACK)_/.test(e.code) ? e.code + ': ' + e.message : e && e.stack || e);
         if (notesFile && Array.isArray(e?.notes)) fs.writeFileSync(notesFile, e.notes.join('\n') + '\n');

@@ -96,6 +96,7 @@ function externalDataRules(R) {
     R.memberTags.DimensionTable = { 'c7075688-01c1-41ba-bd1c-1023c8189079': 'Field', '3daea016-69b7-4ed4-9453-127911372fe6': 'Template',
         '2367cec0-5648-49d7-95f0-76d387653517': 'Form', '8352a2a3-943d-43a2-95d9-1c592b1d337d': 'Command' };
     R.modules.Cube = [['.1', 'ManagerModule.bsl'], ['.2', 'RecordSetModule.bsl']];
+    R.modules.Recalculation = [['.0', 'RecordSetModule.bsl']];
     R.modules.DimensionTable = [['.1', 'ManagerModule.bsl'], ['.2', 'ObjectModule.bsl']];
     R.memberDirs.Table = 'Tables';
     R.memberDirs.Cube = 'Cubes';
@@ -284,6 +285,7 @@ function externalDataRules(R) {
  * Format in cell 3, Mask in 6 and EditFormat in 18 (23 shapes learned apart; БСП Календари.ВремяНачала: ДФ=ЧЧ:мм lost on packing) */
 var COMMAND_GROUP_STATE = '@ps:482411f7-457f-4889-a7c9-9adbfb1c7bd4';
 var COMMAND_PARAMETER_TYPE_PROPERTY = '7d14f63a-87e8-4188-a28b-02da93f6bcbd';
+var SUBSCRIPTION_SOURCE_PROPERTY = '41721fe8-6dcb-4585-9ec2-5577d430cf6b';
 
 function fixFormatRules(R) {
     if (!R || R.__formatFixed) return R;
@@ -300,6 +302,31 @@ function fixFormatRules(R) {
         (R.pstate.names.Configuration ||= {})['3035a9db-d6b2-450e-8b22-4430577f8dab'] = 'Logo';
         R.pstate.order.Configuration = ['ManagedApplicationModule', 'SessionModule', 'OrdinaryApplicationModule',
             'ExternalConnectionModule', 'CommandInterface', 'MainSectionCommandInterface', 'Logo'];
+        // The property ids are the same for every kind; the learned names miss these two charts.
+        ['ChartOfAccounts', 'ChartOfCalculationTypes'].forEach(function (kind) {
+            Object.assign(R.pstate.names[kind] ||= {}, {
+                'f440939a-f130-413b-9c9a-2b18c4af69c6': 'Predefined',
+                'a637f77f-3840-441d-a1c3-699c8c5cb7e0': 'ObjectModule',
+                'd1b64a2c-8078-4982-8190-8f81aefda192': 'ManagerModule'
+            });
+            R.pstate.order[kind] ||= ['Predefined', 'ObjectModule', 'ManagerModule'];
+        });
+    }
+    // Shapes learned from adopted objects only: the adoption is still the record's own flag (an extension's own object has none).
+    Object.values(R.kinds || {}).forEach(function (kinds) {
+        Object.keys(kinds).forEach(function (kind) {
+            if (kind === 'Configuration') return;
+            Object.values(kinds[kind]).forEach(function (shape) {
+                var adoption = shape.props?.ObjectBelonging;
+                if (adoption?.conv === 'const' && !adoption.presence) adoption.presence = { path: '@belong', present: ['1'] };
+            });
+        });
+    });
+    if (R.predef) {
+        // Where the state of an extension's item stands: before the flags of an account, after the lists of a calculation type.
+        var accountOrder = R.predef.ChartOfAccounts.order, calculationOrder = R.predef.ChartOfCalculationTypes.order;
+        if (!accountOrder.includes('ExtensionState')) accountOrder.splice(accountOrder.indexOf('AccountingFlags'), 0, 'ExtensionState');
+        if (!calculationOrder.includes('ExtensionState')) calculationOrder.splice(calculationOrder.indexOf('ChildItems'), 0, 'ExtensionState');
     }
     var ownedCatalogSynonym = R.kinds?.['85']?.Catalog?.['57/61>0/2']?.props?.Synonym?.presence;
     if (ownedCatalogSynonym) ownedCatalogSynonym.belong = ['0'];
@@ -341,19 +368,10 @@ function fixFormatRules(R) {
                 mode.map['2'] = '<MainClientApplicationWindowMode>FullscreenWorkplace</MainClientApplicationWindowMode>';
             }
         });
-        var dataLockPaths = {
-            Document: '.1.30', Catalog: '.1.43', Constant: '.1.6', InformationRegister: '.1.24',
-            CalculationRegister: '.1.26', Recalculation: '.1.8', AccumulationRegister: '.1.18',
-            AccountingRegister: '.1.21', ChartOfCharacteristicTypes: '.1.36', ExchangePlan: '.1.28',
-            ChartOfAccounts: '.1.36', ChartOfCalculationTypes: '.1.41', BusinessProcess: '.1.28',
-            Task: '.1.33', 'WebService/Operation': '.0.6'
-        };
-        Object.keys(dataLockPaths).forEach(function (kind) {
-            Object.values(R.kinds?.[format]?.[kind] || {}).forEach(function (shape) {
-                var lockMode = shape.props.DataLockControlMode;
-                if (lockMode?.path === dataLockPaths[kind] && lockMode.map?.['2'] === '<DataLockControlMode>Managed</DataLockControlMode>') {
-                    lockMode.map['2'] = '<DataLockControlMode>AutomaticAndManaged</DataLockControlMode>';
-                }
+        Object.values(R.kinds?.[format] || {}).forEach(function (shapes) {
+            Object.values(shapes).forEach(function (shape) {
+                var map = shape.props?.DataLockControlMode?.map;
+                if (map?.['2'] === '<DataLockControlMode>Managed</DataLockControlMode>') map['2'] = '<DataLockControlMode>AutomaticAndManaged</DataLockControlMode>';
             });
         });
         [['CommonTemplate', '4/3'], ['Template', '2/3']].forEach(function ([kind, signature]) {
@@ -397,12 +415,36 @@ function fixFormatRules(R) {
         R.memberTags.ChartOfAccounts['4c7fec95-d1bd-4508-8a01-f1db090d9af8'] = 'TabularSection';
         (R.memberTags['ChartOfAccounts/TabularSection'] ||= {})['888744e1-b616-11d4-9436-004095e12fc7'] = 'Attribute';
     }
+    // Members the schema of the platform allows and no file of the corpus had; the groups are of records ibcmd built.
+    if (R.memberTags) {
+        Object.entries({ Enum: '6d8d73a7-ba29-401d-9032-3872ec2d6433', CalculationRegister: 'acdf0f11-2d59-4e37-9945-c6721871a8fe',
+            ChartOfCalculationTypes: '2e90c75b-2f0c-4899-a7d4-5426eaefc96e' }).forEach(function (entry) {
+            if (R.memberTags[entry[0]]) R.memberTags[entry[0]][entry[1]] = 'Command';
+        });
+        ['CalculationRegister', 'ChartOfCalculationTypes', 'SettingsStorage'].forEach(function (kind) {
+            if (R.memberTags[kind]) R.memberTags[kind]['3daea016-69b7-4ed4-9453-127911372fe6'] = 'Template';
+        });
+    }
     if (R.memberTags?.Task) R.memberTags.Task['3daea016-69b7-4ed4-9453-127911372fe6'] = 'Template';
     // An accounting register's templates: the same group as the other registers' (acs: GeneralJournal.HelpInfo, 8.5.4).
     if (R.memberTags?.AccountingRegister) R.memberTags.AccountingRegister['3daea016-69b7-4ed4-9453-127911372fe6'] = 'Template';
     if (R.bag && R.bag.codes) R.bag.codes['ChartOfAccounts/TabularSection'] = { '{-16}': 'LineNumber' };
-    var multiLine = R.bag && R.bag.props && R.bag.props['2bbba66b-fabf-4863-8ba3-54b3c64c896e'];
-    if (multiLine) multiLine.map['{"B",1}'] = '<xr:MultiLine>true</xr:MultiLine>';
+    /* the tablespaces' mode: cell 58 of the configuration's body, 0 used (ibcmd 8.3.27 keeps it up to the mode of 8.3.22) */
+    Object.values(R.kinds).forEach(function (kinds) {
+        Object.keys(kinds.Configuration || {}).forEach(function (sig) {
+            var size = />\d+\/(\d+)>0\/2$/.exec(sig), props = kinds.Configuration[sig].props, rule = props.DatabaseTablespacesUseMode;
+            if (size && +size[1] > 58 && rule && rule.conv === 'const') props.DatabaseTablespacesUseMode = Object.assign({}, rule, { path: '.3.1.1.58',
+                conv: 'map', map: { '0': '<DatabaseTablespacesUseMode>Use</DatabaseTablespacesUseMode>', '1': '<DatabaseTablespacesUseMode>DontUse</DatabaseTablespacesUseMode>' },
+                older: '<DatabaseTablespacesUseMode>DontUse</DatabaseTablespacesUseMode>' });
+        });
+    });
+    /* the values of a standard attribute's properties the corpus never had (ibcmd 8.3.27, tools/v8-md-xdto-oracle.mjs):
+     * one unread value lost the whole list */
+    Object.values(R.bag && R.bag.props || {}).forEach(function (p) {
+        var flag = /^xr:(MultiLine|PasswordMode|ExtendedEdit|MarkNegatives)$/.test(p.tag);
+        if (flag && p.map) p.map['{"B",1}'] = '<' + p.tag + '>true</' + p.tag + '>';
+        if (p.tag === 'xr:TypeReductionMode' && p.map) p.map['{"#",502b7765-f89c-4fd0-924f-0a28d3dc09b7,{502b7765-f89c-4fd0-924f-0a28d3dc09b7,1}}'] = '<xr:TypeReductionMode>DeleteData</xr:TypeReductionMode>';
+    });
     /* a recalculation of a calculation register has the register's Read and Update (БСП _ДемоДобавлениеИзменениеЗарплаты) */
     var RRn = R.rights && R.rights.names, cr = RRn && RRn.CalculationRegister;
     if (RRn && RRn.Configuration) {
@@ -1065,6 +1107,8 @@ function fixFormatRules(R) {
                 PeriodAdjustmentLength: 'f232967b-c621-455e-a842-8a1c3e91f797'
             }],
             ['ChartOfCalculationTypes', '35/63>0/2', {
+                CodeLength: '37f2fa9d-b276-11d4-9435-004095e12fc7',
+                DescriptionLength: '37f2fa9f-b276-11d4-9435-004095e12fc7',
                 DependenceOnCalculationTypes: '62e9b78b-2fa1-4984-bab6-1a90a69d2dee',
                 ActionPeriodUse: 'd029903f-b2ae-4120-ae74-097811c24fc6'
             }],
@@ -1080,6 +1124,8 @@ function fixFormatRules(R) {
             }],
             ['Document', '40/53>0/2', { NumberLength: '490eb6bd-24c4-4943-82aa-d0c4b666861b' }],
             ['ChartOfAccounts', '32/57>0/2', {
+                ExtDimensionTypes: '9f661c27-0d81-4c62-8cd7-244ddc08bbcb',
+                MaxExtDimensionCount: '0ed584f0-f683-4c88-a705-9542c1297359',
                 CodeLength: '37f2fa9d-b276-11d4-9435-004095e12fc7',
                 DescriptionLength: '37f2fa9f-b276-11d4-9435-004095e12fc7',
                 OrderLength: 'a68050bb-abb0-4f4a-93b0-7512211e20e1'
@@ -1167,6 +1213,10 @@ function fixFormatRules(R) {
             });
         });
         var accounts = accountKinds.ChartOfAccounts && accountKinds.ChartOfAccounts['32/57>0/2'];
+        if (accounts && accounts.order.indexOf('ExtendedConfigurationObject') > accounts.order.indexOf('ExtDimensionTypes')) {
+            accounts.order = accounts.order.filter(function (tag) { return tag !== 'ExtendedConfigurationObject'; });
+            accounts.order.splice(accounts.order.indexOf('Comment') + 1, 0, 'ExtendedConfigurationObject');
+        }
         if (accounts) [
             ['AuxiliaryObjectForm', '.1.40', 'ref'], ['AuxiliaryListForm', '.1.41', 'ref'],
             ['AuxiliaryChoiceForm', '.1.42', 'ref'], ['BasedOn', '.1.18', 'mdrefs'], ['DataLockFields', '.1.50.1', 'fields']
@@ -1355,6 +1405,9 @@ function fixFormatRules(R) {
         if (flag) {
             flag.props.Comment = Object.assign({}, flag.props.Comment, { path: '.0.1.1.1.4' });
             flag.props.FillValue = Object.assign({}, flag.props.FillValue, { path: '.0.1.19' });
+            // The flag of an extra dimension has the same record; the learned rules know no adopted one.
+            var dimensionFlags = accountKinds['ChartOfAccounts/ExtDimensionAccountingFlag'];
+            if (dimensionFlags?.['6/3>27/23>2/3']) dimensionFlags['6/3>27/23>2/3'] = flag;
         }
         /* an adopted accounting register leaves its correspondence and period adjustment to the base (Клиента: Международный, 2 of 2) */
         Object.keys(R.kinds[f].AccountingRegister || {}).forEach(function (sh) {
@@ -1740,7 +1793,96 @@ function fixFormatRules(R) {
             legacy[tag] = Object.assign({}, current[tag], { presence: legacy[tag]?.presence });
         });
     });
+    // Their commands are the records of the commands of other owners.
+    ['83', '85'].forEach(function (format) {
+        var kinds = R.kinds[format] || {};
+        [['Enum/Command', 'Catalog/Command', '0/2>0/4>1/3>9/13'], ['ChartOfCalculationTypes/Command', 'Catalog/Command', '0/2>0/4>1/3>9/13'],
+            ['CalculationRegister/Command', 'AccumulationRegister/Command', '0/2>1/3>9/13']].forEach(function ([kind, source, sig]) {
+            if (kinds[source]?.[sig] && !kinds[kind]?.[sig]) (kinds[kind] ||= {})[sig] = kinds[source][sig];
+        });
+    });
+    recordBodyRules(R);
     return R;
+}
+/* The fixed bodies inside the records of the descriptors. A rule learned from files that all hold one value is a constant,
+ * one learned from empty texts points at another empty text; the body says the cell for every kind that has it.
+ * Checked value by value against ibcmd: tools/v8-md-xdto-oracle.mjs. */
+var BODY_ENUMS = {
+    PasswordMode: ['false', 'true'], MarkNegatives: ['false', 'true'], MultiLine: ['false', 'true'], ExtendedEdit: ['false', 'true'],
+    ChoiceFoldersAndItems: ['Items', 'Folders', 'FoldersAndItems'], QuickChoice: ['DontUse', 'Use', 'Auto'],
+    FillChecking: ['DontCheck', 'ShowError'], FillFromFillingValue: ['false', 'true'], CreateOnInput: ['Auto', 'DontUse', 'Use'],
+    ChoiceHistoryOnInput: ['Auto', 'DontUse'], Use: ['ForItem', 'ForFolder', 'ForFolderAndItem'],
+    FullTextSearch: ['DontUse', 'Use'], DataHistory: ['DontUse', 'Use'],
+    ModifiesData: ['false', 'true'], ParameterUseMode: ['Single', 'Multiple'], Representation: ['Text', 'Picture', 'PictureAndText', 'Auto'],
+    OnMainServerUnavalableBehavior: ['Auto', 'MakeDisable', 'DontChangeBehavior']
+};
+/* property: [cell, converter]; no converter is an enumeration of BODY_ENUMS */
+var FIELD_BODY = {
+    PasswordMode: [2], Format: [3, 'loc'], ToolTip: [4, 'loc'], MarkNegatives: [5], Mask: [6, 'str'], MultiLine: [7],
+    MinValue: [8, 'fill'], MaxValue: [9, 'fill'], ChoiceFoldersAndItems: [10], ChoiceForm: [11, 'ref'], QuickChoice: [12], FillChecking: [13],
+    ChoiceParameterLinks: [14, 'links'], LinkByType: [15, 'linkType'], ChoiceParameters: [16, 'params'], ExtendedEdit: [17],
+    EditFormat: [18, 'loc'], FillValue: [19, 'fill'], FillFromFillingValue: [20], CreateOnInput: [21], ChoiceHistoryOnInput: [22]
+};
+var COMMAND_BODY = { Picture: [1, 'picture'], Representation: [2], ToolTip: [3, 'loc'], CommandParameterType: [8, 'type'], ModifiesData: [10], ParameterUseMode: [11], OnMainServerUnavalableBehavior: [12] };
+/* cells of the member's own record, around the body: record version/length → property: cell */
+var MEMBER_CELLS = {
+    'ChartOfCharacteristicTypes/Attribute 3/8': { Use: 3, DataHistory: 5 },
+    'ChartOfAccounts/AccountingFlag 6/3': { DataHistory: 2 }, 'ChartOfAccounts/ExtDimensionAccountingFlag 6/3': { DataHistory: 2 },
+    'AccountingRegister/Attribute 3/6': { FullTextSearch: 3 },
+    'Task/AddressingAttribute 4/6': { FullTextSearch: 4, DataHistory: 5 }
+};
+var ENUM_MAPS = {};
+function enumRule(tag, path) {
+    var map = ENUM_MAPS[tag] ||= Object.fromEntries(BODY_ENUMS[tag].map(function (value, code) { return [code, '<' + tag + '>' + value + '</' + tag + '>']; }));
+    return { path: path, conv: 'map', map: map };
+}
+/* Each kind is completed at its first use: a reader of the tables of a DT needs a few of them and has a small heap. */
+function recordBodyRules(R) {
+    Object.keys(R.kinds).forEach(function (format) {
+        var kinds = R.kinds[format];
+        Object.keys(kinds).forEach(function (kind) {
+            var shapes = kinds[kind], keep = function (value) { Object.defineProperty(kinds, kind, { value: value, writable: true, enumerable: true, configurable: true }); };
+            Object.defineProperty(kinds, kind, { enumerable: true, configurable: true, set: keep,
+                get: function () { keep(shapes); bodyRulesOf(kind, shapes); return shapes; } });
+        });
+    });
+}
+function bodyRulesOf(kind, shapes) {
+    Object.keys(shapes).forEach(function (sig) {
+        var shape = shapes[sig], old = shape && shape.props;
+        if (!old) return;
+        var field = />(?:25\/21|26\/22|27\/23)>2\/3$/.test(sig), command = /(?:^|>)(?:[78]\/12|9\/13)$/.test(sig) && /Command$/.test(kind);
+        var size = field ? +/(\d+)>2\/3$/.exec(sig)[1] : command ? +/(\d+)$/.exec(sig)[1] : 0;
+        var head = field && old.Comment && /^(.*)\.1\.1\.4$/.exec(old.Comment.path || '') ||
+            command && old.Group && /^(.*)\.7\.1$/.exec(old.Group.path || '');
+        var props = null, put = function (tag, rule) {
+            /* the rule as learned already says every value */
+            if (rule.map && old[tag].path === rule.path && old[tag].conv === 'map' &&
+                Object.keys(rule.map).every(function (code) { return old[tag].map[code] === rule.map[code]; })) return;
+            props ||= Object.assign({}, old);
+            /* a shorter record of the same shape has no such cell: what the corpus always had */
+            if (old[tag].conv === 'const') rule.older = old[tag].value;
+            if (old[tag].presence) rule.presence = old[tag].presence;
+            if (old[tag].omittedOnAdoptedImport) rule.omittedOnAdoptedImport = true;
+            props[tag] = rule;
+        };
+        var body = field ? FIELD_BODY : COMMAND_BODY;
+        if (head) Object.keys(body).forEach(function (tag) {
+            var cell = body[tag][0], conv = body[tag][1], path = head[1] + '.' + cell;
+            if (!old[tag] || cell >= size || old[tag].conv === 'unknown') return;
+            if (!conv) put(tag, enumRule(tag, path));
+            else if (old[tag].path !== path) put(tag, { path: path, conv: conv });
+        });
+        /* a tabular section: version 11, its tooltip is cell 8 of the body */
+        var section = />11\/9>0\/2$/.test(sig) && old.ToolTip && /^(.*)\.5\.1\.4$/.exec(old.Comment && old.Comment.path || '');
+        if (section && old.ToolTip.path !== section[1] + '.8') put('ToolTip', { path: section[1] + '.8', conv: 'loc' });
+        var cells = MEMBER_CELLS[kind + ' ' + sig.split('>')[0]] || {};
+        Object.keys(cells).forEach(function (tag) { if (old[tag]) put(tag, enumRule(tag, '.0.' + cells[tag])); });
+        if (kind === 'CalculationRegister/Dimension' && sig.indexOf('5/7>') === 0 && old.ScheduleLink) put('ScheduleLink', { path: '.0.4', conv: 'ref' });
+        /* the use of a hierarchical object's member: the corpus had no member of the folders alone */
+        if (old.Use && old.Use.conv === 'map' && old.Use.map['0'] === '<Use>ForItem</Use>') put('Use', enumRule('Use', old.Use.path));
+        if (props) shapes[sig] = Object.assign({}, shape, { props: props });
+    });
 }
 var EXTENSION_ACTIONS = ['Error', 'Warning', 'Ignore', 'Auto'];
 /* templates stored as {1,{#base64:...}} around Template.bin */
@@ -2045,7 +2187,7 @@ var CONV = {
         if (!Array.isArray(v) || !isStr(v[0]) || v[0].s !== 'Pattern') return null;
         var l = FX.typeLines(v, function () { return null; }, 0, tag, function (id) { return typeEntry(ctx, id); });
         /* the sources of a subscription: the platform's sets in one order of its own (2408 subscriptions without a conflict) */
-        if (l && tag === 'Source') {
+        if (l && l.length > 1 && tag === 'Source') {
             var setRank = function (x) { if (/<v8:Type>/.test(x)) return -1; var m = /<v8:TypeSet>cfg:([A-Z][A-Za-z]+)</.exec(x), r = m ? SOURCE_SETS.indexOf(m[1]) : -1; return r < 0 ? SOURCE_SETS.length : r; };
             var inner = l.slice(1, -1).map(function (x, i) { return { x: x, i: i }; }).sort(function (a, b) { return setRank(a.x) - setRank(b.x) || a.i - b.i; }).map(function (e) { return e.x; });
             l = [l[0]].concat(inner, [l[l.length - 1]]);
@@ -2530,7 +2672,12 @@ var STYLE_ITEM_TYPE_PROPERTY = '1ab4ba03-e4e6-4bf0-93e9-fcc28cc67567';
 var TYPE_DESCRIPTION = 'f5c65050-3bbb-11d5-b988-0050bae0a95d';
 function extendedTypeProperty(kind, tag) {
     if (tag === 'Type') return EXTENDED_TYPE_PROPERTY;
-    if (kind === 'CommonCommand' && tag === 'CommandParameterType') return COMMAND_PARAMETER_TYPE_PROPERTY;
+    if (tag === 'CommandParameterType' && typeTagOf(kind) === tag) return COMMAND_PARAMETER_TYPE_PROPERTY;
+    if (tag === 'Source' && typeTagOf(kind) === tag) return SUBSCRIPTION_SOURCE_PROPERTY;
+}
+/* the property of a kind whose value is a type an extension can widen */
+function typeTagOf(kind) {
+    return /(^Common|\/)Command$/.test(kind) ? 'CommandParameterType' : kind === 'EventSubscription' ? 'Source' : 'Type';
 }
 
 function extendedType(nb, id, state) {
@@ -2552,7 +2699,8 @@ function typePropertyState(nb, id) {
 }
 function typeChecked(nb, id) {
     var state = typePropertyState(nb, id);
-    return state === '2' || id === EXTENDED_TYPE_PROPERTY && state !== undefined && state !== '4';
+    // 3: the extension adds types and checks none.
+    return state === '2' || id === EXTENDED_TYPE_PROPERTY && state !== undefined && state !== '4' && state !== '3';
 }
 function typeCheckedManually(nb, id) {
     if (nb[0] !== '4') return false;
@@ -2561,7 +2709,7 @@ function typeCheckedManually(nb, id) {
 }
 function adoptedTypeNeedsState(kind) {
     return kind === 'Constant' || kind === 'SessionParameter' || kind === 'CommonAttribute' ||
-        kind === 'ChartOfAccounts/AccountingFlag' ||
+        kind === 'ChartOfAccounts/AccountingFlag' || kind === 'ChartOfAccounts/ExtDimensionAccountingFlag' ||
         /\/(Attribute|Dimension|Resource|AddressingAttribute)$/.test(kind);
 }
 function memberTypeVisible(ext, kind, rec) {
@@ -2610,7 +2758,7 @@ function property(tag, rule, rec, ctx) {
             }
         }
     }
-    if (!ctx.ext && rec.kind === 'DocumentNumerator' && rec.sig === '3/7' && Object.hasOwn(NUMERATOR_FIELDS, tag)) {
+    if (rec.kind === 'DocumentNumerator' && rec.sig === '3/7' && Object.hasOwn(NUMERATOR_FIELDS, tag)) {
         var field = NUMERATOR_FIELDS[tag], code = at(rec, field[0]);
         var value = field[1] ? field[1][code] : /^\d+$/.test(code) ? code : undefined;
         return value === undefined ? null : '<' + tag + '>' + value + '</' + tag + '>';
@@ -2637,6 +2785,7 @@ function property(tag, rule, rec, ctx) {
     if (rule.conv === 'map') {
         if (typeof v === 'string' && UUID.test(v) && ctx.names[v] && rule.map['@ref']) return '<' + tag + '>' + ctx.names[v] + '</' + tag + '>';
         var key = S(v);
+        if (key === NIL && rule.map['@ref'] && rule.map[key] === undefined) return '<' + tag + '/>';
         return rule.map[key] !== undefined ? rule.map[key] : rule.older !== undefined ? rule.older : null;
     }
     return convert(rule.conv, tag, v, ctx, rec);
@@ -3437,8 +3586,8 @@ function configurationRules(record, signature, own) {
     var fullVersion63 = version63 && !!record.props.CompatibilityMode;
     if (!version50 && !fullVersion63 && !version64 && !version67 && !version76 && signature.indexOf('>68/61>') < 0) return record;
     var props = Object.assign({}, record.props);
-    if (version67) {
-        // The legacy root uses a compact code for 8.2.13 alongside full platform version numbers.
+    if (version67 || signature.indexOf('>68/61>') >= 0) {
+        // The legacy root uses a compact code for 8.2.13 alongside full platform version numbers (УПП: 68/61).
         var compatibility = props.CompatibilityMode;
         props.CompatibilityMode = Object.assign({}, compatibility, {
             over: { path: compatibility.path, map: { '2': '<CompatibilityMode>Version8_2_13</CompatibilityMode>' } }
@@ -3573,25 +3722,548 @@ function derivedId(seed) {
     return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-5' + hex.slice(13, 16) + '-' + '89ab'[parseInt(hex[16], 16) & 3] + hex.slice(17, 20) + '-' + hex.slice(20, 32);
 }
 
+/* The properties of adopted objects as ibcmd 8.3.27, 8.5.1 and 8.5.4 treats them (tools/v8-ext-xdto-oracle.mjs, --stage=table):
+ * name -> 'flags id' for every kind, or [that of most kinds, { kind: 'flags id' }]. The flags: the state of a value given
+ * without one (3 extended, 2 checked, 0 the property has no value here), v the value is exported when the name block holds a state
+ * of the property (a: always), e the state Extended is exported with it (x: whatever state is stored), V and E the same by 8.5.4 only.
+ * Notify is exported for every one. */
+var ADOPTED_PROPERTIES = {
+    AccountingFlag: '0 2f25653c-d863-4f59-8030-e94a5edba14e',
+    ActionPeriod: '2v cab8b8ca-b4ad-476e-aaaf-097b3426002e',
+    ActionPeriodUse: '2v d029903f-b2ae-4120-ae74-097811c24fc6',
+    AdditionalIndexes: '0e 2af6a0c6-f230-48e7-abac-cbe3c956b3a2',
+    Addressing: '2ve ecd25ed0-49f3-4efc-accc-aef0ad1da2fe',
+    AddressingDimension: '2ve 5448b2cc-2952-4876-878f-5c418068bc31',
+    Aggregates: '0e 04e7c33a-87b9-429a-a8d7-49d2e7d7c298',
+    AllowNull: '2ve 32ed47af-caf6-46db-b4a1-f2654a02bf52',
+    AuthenticationSeparation: '0 a34bf27e-5104-46ca-b390-152693c0aabd',
+    AutoConnect: '0 88f198f5-2bbe-4383-a95b-77e0ea2c1920',
+    AutoOrderByCode: '0 5d4adc0c-c59d-4ce5-aa4b-87db885f5d51',
+    AutoUse: '2v e481e723-7547-4017-9589-f208239231ff',
+    Autonumbering: ['0 05720713-cc30-4c4e-a417-87b1676d8d85', { 'Catalog': '0 b1053251-abe6-11d4-9434-004095e12fc7',
+        'ChartOfCharacteristicTypes': '0 b1053251-abe6-11d4-9434-004095e12fc7' }],
+    AuxiliaryChoiceForm: '3v 4f0c02fe-c9da-4f51-ae93-e69119d4eb2c',
+    AuxiliaryFolderChoiceForm: '3v 8c626437-9d8e-44dc-b70d-fc827b097643',
+    AuxiliaryFolderForm: '3v 53c0f725-cc2e-4a43-a19b-3740401a996b',
+    AuxiliaryForm: '3v 2b017861-cb7f-449d-812a-3bd6a81b0177',
+    AuxiliaryListForm: '3v 367b60f5-2ad5-4399-a6b0-3dd8e4ac3650',
+    AuxiliaryLoadForm: '3v 8993266c-719b-4ad0-ae5f-b86bd62a09c6',
+    AuxiliaryObjectForm: '3v 98388ad1-7b6f-4049-bfdb-02b3e3789cdc',
+    AuxiliaryRecordForm: '3v 5b0405ec-b187-4828-a005-f15921422b2b',
+    AuxiliarySaveForm: '3v 7cb99c54-28fe-422e-9c07-1262b43e3bf4',
+    AuxiliarySettingsForm: '3v 4f4cf10a-99fa-4139-9a31-731e409d3a9e',
+    AuxiliaryVariantForm: '3v 1831ac47-f9ec-4720-919a-480f5a5c874d',
+    AvailabilityForAppearance: '0 d44b8a1c-43c9-408d-a415-861b6f9005f5',
+    AvailabilityForChoice: '0 475defa1-3251-4561-b313-24639a93ed63',
+    Balance: '2v 3ea6b350-4e3e-431e-a01b-42c34ee6d55c',
+    BaseCalculationTypes: '2v 6de17c14-70b9-4da1-966c-d0c61f5b81a5',
+    BaseDimension: '0 f644328f-a0f3-4e3f-bd12-f9a7ce004cb4',
+    BasePeriod: '2v 3d2ad396-87e5-4c1a-a3c1-66d613ff19af',
+    BasedOn: '0 a1f564fd-c8e2-4aea-9e6e-2ee5fd5c2ed4',
+    BinaryDataStorageLocationUse: '0 43ac5d7b-7d0e-41fc-b62b-2f9e1294cce0',
+    BinaryDataStorageLocationUseField: '0 5a78d87a-1b1d-4145-ad00-62891d1eadb1',
+    Category: '2v a6284a90-aa5c-4d44-80e6-b7d30b01ae78',
+    CharacteristicExtValues: '0 c4815c10-b9a1-4144-81d3-51cb99120a8d',
+    Characteristics: '0 97fc573f-64e4-46df-b464-077a96d76122',
+    ChartOfAccounts: '2v 49a60f90-8cea-4f00-b542-d284509e6eee',
+    ChartOfCalculationTypes: '2v c62fbafa-5e5d-47e7-a2a4-a90eb55bcdfd',
+    CheckUnique: ['3v 8336a121-59b3-427d-8e49-1c813662a550', { 'Catalog': '0 b69601f1-4cf6-11d4-9415-008048da11f9',
+        'ChartOfAccounts': '0 b69601f1-4cf6-11d4-9415-008048da11f9', 'ChartOfCharacteristicTypes': '0 b69601f1-4cf6-11d4-9415-008048da11f9' }],
+    ChoiceDataGetModeOnInputByString: '0 d80df833-0fcb-49e6-91c9-dda7ea01c2a5',
+    ChoiceFoldersAndItems: '0 c421d5c6-dcd9-4e28-9a35-0b2f4d66bef0',
+    ChoiceForm: '3v 6c4f7074-e7d4-48eb-b31b-132873666262',
+    ChoiceHistoryOnInput: '0 7ba608f2-e654-42a3-8885-334fe88ca910',
+    ChoiceMode: '0 cab319ad-716c-4d9e-9240-639aab7e9a0c',
+    ChoiceParameterLinks: '0 e3da683b-c54a-457a-a243-b9b4f9bf76dd',
+    ChoiceParameters: '0 fcf503b8-1c06-454a-970c-06413e64aee5',
+    ClientOrdinaryApplication: '2v 436af77a-e846-4084-818b-740a3378518e',
+    ClientManagedApplication: '2v 74ce8a02-abd2-46a6-8544-8cfbb4e8c6e0',
+    CodeAllowedLength: ['2ve bf9cc511-eb2a-48b6-a666-7afb78b83f36', { 'Catalog': '2v bf9cc511-eb2a-48b6-a666-7afb78b83f36' }],
+    CodeLength: ['2ve 37f2fa9d-b276-11d4-9435-004095e12fc7', { 'ExchangePlan': '2ve 10a89e58-99bd-4f95-9a1f-5cf708839f4e' }],
+    CodeMask: '0 1233a6f9-2930-4655-a070-09f3d2142c47',
+    CodeSeries: ['0 ea6cbf20-3c58-4040-bd90-4ee8c5efa474', { 'ChartOfAccounts': '0 269d93bb-9157-4c18-919e-0c21b649596a',
+        'ChartOfCharacteristicTypes': '0 ee20ef76-a524-4429-a738-450075908322' }],
+    CodeType: ['2ve 37f2fa9e-b276-11d4-9435-004095e12fc7', { 'ChartOfCalculationTypes': '2ve 0040f024-6db7-460b-baba-bf38860f8a6b' }],
+    Color: ['0 6961f891-c24e-414a-b297-3df444f0b29a', { 'PaletteColor': '0 5b5f30c1-e15a-4dc1-a417-396952425286' }],
+    CommandInterface: '3ex 7f676314-716a-4d54-8335-a71a3857b21c',
+    CommandModule: '0e 078a6af8-d22c-4248-9c33-7e90075a3d2c',
+    CommandParameterType: ['2ve 7d14f63a-87e8-4188-a28b-02da93f6bcbd', { 'CommonCommand': '2v 7d14f63a-87e8-4188-a28b-02da93f6bcbd' }],
+    ConditionalSeparation: '0 5dcc98dd-b3eb-4aa3-a856-4132c98c2ae3',
+    ConfigurationExtensionsSeparation: '0 5d8103d9-e769-4c28-8b0a-03710201b262',
+    Content: ['3v 964e62d0-81d1-45c8-a45c-41c7923e0ef5', { 'ExchangePlan': '0e ee705b5d-dd16-46e4-b613-3a7edba5ba84',
+        'FilterCriterion': '3v e1e8ea40-0906-11d6-a3c7-0050bae0a776', 'FunctionalOption': '3v 93a0e223-71ec-4c9d-8020-a62842ce0560',
+        'Subsystem': '3va c6690627-40cf-4741-8719-4e7feb832b84' }],
+    Correspondence: '2v 48a45237-e4f6-4b7a-91d7-c63bc5d023d5',
+    CreateOnInput: '0 33c74a4d-561f-4bc0-9eaa-8d21c893c0a9',
+    CreateTaskInPrivilegedMode: '0 02d45043-49d5-4de9-bc4e-9dce8415e464',
+    CurrentPerformer: '2ve d7bee74f-4650-4970-a96a-e11b9adfaa7d',
+    DataHistory: '0 9288a8ed-b259-46d0-a8e3-70d87956ff2d',
+    DataLockControlMode: ['0 09c14dad-bd23-4d30-9c09-20ca3e5cd9f0', { 'ExternalDataSource': '0 e62bec13-4f7e-45ab-adba-b1348364bb48' }],
+    DataLockFields: '0 130bff15-88ce-4f99-8610-abb4a300ebb0',
+    DataSeparation: '2v 07d2661d-9884-4100-b9ac-f09cdebc1424',
+    DataSeparationUse: '0 f43c643b-d769-4d4a-95cb-aac43a185205',
+    DataSeparationValue: '0 bbcc543c-59d7-4351-b352-089c023e133e',
+    DataVersionField: '0 68f69f70-8d34-4ec7-a0d2-c02daaae6e83',
+    DefaultChoiceForm: '3v b69601f6-4cf6-11d4-9415-008048da11f9',
+    DefaultFolderChoiceForm: '3v 2b191b80-4ada-11d6-a3c9-0050bae0a776',
+    DefaultFolderForm: '3v b69601f4-4cf6-11d4-9415-008048da11f9',
+    DefaultForm: '3v 3e8c558e-64b4-405d-8ad3-7faf63b866ba',
+    DefaultListForm: '3v b69601f5-4cf6-11d4-9415-008048da11f9',
+    DefaultLoadForm: '3v 48fe5600-73bd-42d1-9c4f-de6647049f4a',
+    DefaultObjectForm: '3v b69601f3-4cf6-11d4-9415-008048da11f9',
+    DefaultPresentation: ['0 9cd510cf-abfc-11d4-9434-004095e12fc7', { 'ChartOfAccounts': '0 ca303338-c5be-449c-9936-7f80a2ce2544',
+        'ChartOfCalculationTypes': '0 231ac367-0abd-4874-a1c2-b96b314eca21', 'ChartOfCharacteristicTypes': '0 b316e935-1b20-4857-b29e-9b70684f9e83',
+        'ExchangePlan': '0 c88bacb0-b8a0-49cc-a0bd-459b2b3eff98', 'Task': '0 24b70491-8b78-43ad-a6bb-5b33cc0fe5f0' }],
+    DefaultRecordForm: ['3v eb69bd85-1628-4846-8279-fade997cbcde', { 'InformationRegister': '3v 353c5ce0-0b3c-11d6-a3c7-0050bae0a776' }],
+    DefaultSaveForm: '3v f5094eee-42ee-4e29-8536-a6f06f20b66a',
+    DefaultSettingsForm: '3v 60b51f1c-0ba8-4004-bfe3-430bd20b68a8',
+    DefaultVariantForm: '3v 1021f579-255c-47c6-a880-01bfd163449e',
+    DenyIncompleteValues: '0 3b7bfe00-0b71-11d6-a3c7-0050bae0a776',
+    DependenceOnCalculationTypes: '2v 62e9b78b-2fa1-4984-bab6-1a90a69d2dee',
+    Description: '0 e37fc39f-6a18-4f1e-a3cc-8fb26fb80bd0',
+    DescriptionLength: ['2ve 37f2fa9f-b276-11d4-9435-004095e12fc7', { 'ExchangePlan': '2ve 0312e6ae-6614-4843-8724-a1becd1110d1' }],
+    DescriptorFileName: '0 2d15f3d3-9c28-4a47-8d76-2ca859b04f54',
+    DistributedInfoBase: '0 df7a9d73-67e5-4d7b-900a-3e7fb9fab533',
+    DocumentMap: '0 c74a4ec0-35ef-11d6-a3c7-0050bae0a776',
+    Documents: '0 ab36f2a0-35eb-11d6-a3c7-0050bae0a776',
+    EditFormat: '3v 88149a78-9448-4767-867b-0e650d165d2e',
+    EditType: '0 267add9b-837b-42d9-992d-374a808fd94d',
+    EnableTotalsSliceFirst: '0 d200da23-b24d-4d2d-8601-d5fdfa61e245',
+    EnableTotalsSliceLast: '0 382758de-f473-4894-b7a6-1a9418d8646e',
+    EnableTotalsSplitting: '0 9c703426-16bd-4e3f-8dd5-0591a614e6de',
+    Event: '0 51207ec7-9107-453a-a578-18f72ab0ca73',
+    ExecuteAfterWriteDataHistoryVersionProcessing: '0 c4986a1c-1315-4f86-9587-f1d116329b58',
+    Explanation: '3v 719346a1-02d5-4311-a141-4d22470a7ac3',
+    ExpressionInDataSource: ['2ve e02e90ab-b2ad-45c6-9025-907785e83212', { 'Table': '2ve e17188af-805e-4eb5-8a77-b5b296a79007' }],
+    ExtDimensionAccountingFlag: '0 d7229e32-fef1-414b-a772-4bb4969c20d6',
+    ExtDimensionTypes: '2v 9f661c27-0d81-4c62-8cd7-244ddc08bbcb',
+    ExtendedEdit: '0 4de03908-56f4-4396-a61e-17253afca9ac',
+    ExtendedListPresentation: '3v 97f5ad64-29e4-410f-8ead-ec0dd5c5e58d',
+    ExtendedObjectPresentation: '3v 3613fe2b-442b-4723-a0dd-4bad030dcfa5',
+    ExtendedPresentation: '3v c9ba86bf-a1e7-440f-9450-adb61f886f88',
+    ExtendedRecordPresentation: '3v efb47759-ee9f-4a50-b774-e4722073df6e',
+    ExternalConnection: '2v d12660a6-7298-4ae2-a332-b95a6459a280',
+    ExternalIntegrationServiceAddress: '0 e900510e-70d1-4b2f-85ef-e8fe1e37f497',
+    ExternalIntegrationServiceChannelName: '0 41046bf7-ae10-490c-9f4a-5c1ffe33f40a',
+    FillChecking: '0 2723eb98-b4c1-498a-a6f3-70444757902f',
+    FillFromFillingValue: '0 2c8143d5-4248-4c43-8bfb-307c0be2e415',
+    FillValue: '0 e6b3f5f3-bdf3-4ad0-bc60-7323b3feb208',
+    Flowchart: '0e db3ee9cf-18c2-46b9-baed-8774629bae57',
+    FoldersOnTop: '0 b69601f2-4cf6-11d4-9415-008048da11f9',
+    Form: '3ex 32e087ab-1491-49b6-aba7-43571b41ac2b',
+    FormType: '2v e3331ed0-3854-478d-b6b5-4f14acdd6edb',
+    Format: '3v 580c29e2-8af4-4258-882a-7cf8073e61c8',
+    FullTextSearch: '0 d4232326-022b-421e-b6d3-88e418f74327',
+    FullTextSearchOnInputByString: '0 9221cdfb-8935-49e7-9b1a-0b24d205297c',
+    Global: '2v 7dbb2bc7-6bae-4b81-91cb-681317272a0b',
+    Group: ['2v 482411f7-457f-4889-a7c9-9adbfb1c7bd4', { 'CommonCommand': '2ve 482411f7-457f-4889-a7c9-9adbfb1c7bd4' }],
+    HTTPMethod: '0 45489a64-d58a-4697-b850-8ad18b9bf83a',
+    Handler: ['0 b80eafc1-8ceb-4613-9bf0-5a5ae1cf10d8', { 'HTTPService/Method': '0 550dafce-92ea-4a3f-9cf9-2382a8c5fc55' }],
+    Headers: '0 2d94a662-470e-4390-a402-cf93371267df',
+    Help: '0e 038b5c85-fb1c-4082-9c4c-e69f8928bf3a',
+    Hierarchical: ['2v b0ec341d-eede-4bb4-b303-ed50020b4c7f', { 'DimensionTable': '0 c5e68bcb-2df3-45fd-8b55-65dbe3f6b054' }],
+    HierarchyNameInDataSource: '0 d3a4b6ee-f394-4fbd-87d9-2b7635d83edf',
+    HierarchyType: '2v a865d4e5-8584-4894-8e49-4b4206f98f5a',
+    IncludeConfigurationExtensions: '0 ab86f950-e041-41ac-bef6-037d15829b51',
+    IncludeHelpInContents: '0 1f2b167a-25fe-4f47-8710-933567dfa7d9',
+    IncludeInCommandInterface: '0 5e3f7fa0-5dd7-4f18-aca7-7132bab274ed',
+    Indexing: '0 a93a67a0-1955-11d6-a3c7-0050bae0a776',
+    InformationRegisterPeriodicity: '2v 13134205-f60b-11d5-a3c7-0050bae0a776',
+    InputByString: '0 b28cb2f0-9b2a-4784-bd09-2cb60497027f',
+    Key: '0 5397f83c-1502-4b85-8737-0c4824fb8884',
+    KeyFields: '2ve 9a526d8b-ceb4-41b6-89cd-83ae835d870b',
+    LevelCount: '0 cf4abea5-37b2-11d4-940f-008048da11f9',
+    LevelNumber: '0 147b7839-a578-4721-8679-9e3a66518461',
+    LimitLevelCount: '0 c7e7487f-9a48-4be3-9252-d80619dd4dab',
+    LineNumberLength: '2VE 8a4aa669-77ae-4d4f-a799-d6b496c38a26',
+    LinkByType: '0 1183c14f-f814-49c6-9233-a3c26b3f64cf',
+    ListPresentation: '3v b894dce6-9f10-45d6-958f-45993525a044',
+    Location: '2v 98eafc16-765b-49e5-95c7-1f2a20625a01',
+    LocationURL: '0 ee439090-8334-44a0-8269-28a0d1f02071',
+    MainAddressingAttribute: '2ve 6ac2b7da-1ae1-4c98-9cc9-45415e84ac92',
+    MainAnalyticsSystemSchema: '3V 83edfc84-b4d0-40ec-bd11-677844ff0059',
+    MainDataCompositionSchema: '3v 43678597-7217-4072-81e0-568f44ff6f3d',
+    MainFilter: '0 4125495d-294b-4cf7-85d3-0809d578fe07',
+    MainFilterOnPeriod: '0 6e4cd931-ddd4-4f35-86d7-88c59f3e26e7',
+    ManagerModule: ['0e d1b64a2c-8078-4982-8190-8f81aefda192', { 'SettingsStorage': '0e 0c8cad23-bf8c-468e-b49e-12f1927c048b' }],
+    MarkNegatives: '0 b02800e9-a8d1-42ab-9a12-f673e92be968',
+    Mask: '0 f49e4ced-4033-4e6c-8755-9fbaaccd6078',
+    Master: '2v 25160ea0-0ab1-11d6-a3c7-0050bae0a776',
+    MaxExtDimensionCount: '2v 0ed584f0-f683-4c88-a705-9542c1297359',
+    MaxValue: '0 3eaf5a8b-06d6-47b0-ac7d-a9698247f499',
+    MessageDirection: '0 9356cb0f-d2e1-4a45-b438-37c76de00e23',
+    MethodName: '0 84fe0d1a-994d-45ba-9285-cf45eb673132',
+    MinValue: '0 c65a541f-0b91-4f33-bc88-fbaaa57f9992',
+    ModifiesData: '0 39588d76-1919-4761-a171-771b67b44ee8',
+    Module: '0e d5963243-262e-4398-b4d7-fb16d06484f6',
+    MoveBoundaryOnPosting: '0 02f5a809-5b35-456d-a0cd-2e51c5673962',
+    MultiLine: '0 2bbba66b-fabf-4863-8ba3-54b3c64c896e',
+    NameInDataSource: ['2ve 11490fb7-6ac9-4045-bb2f-0d32ba506d9e', { 'Cube': '2ve 9f862ca1-da81-44f0-bd9e-b945fb90349d',
+        'Cube/Resource': '2ve 8e4b201d-2411-4536-b40d-62d7d4028cde', 'DimensionTable': '2ve 8d13725e-bf6f-4cee-9add-cc60ed338079',
+        'Table': '2ve 80d8c15a-41c3-4ce7-bfb3-4f1aede2649b' }],
+    Namespace: ['0 c8a6c337-57d5-479f-84c5-76c73e6761ee', { 'XDTOPackage': '2ve c8a6c337-57d5-479f-84c5-76c73e6761ee' }],
+    Nillable: '0 924dfdc9-b8da-4b1f-a631-57a8a6c05e65',
+    NumberAllowedLength: '2ve c6c9689d-2978-42e8-863f-0280c6a85b56',
+    NumberLength: '2ve 490eb6bd-24c4-4943-82aa-d0c4b666861b',
+    NumberPeriodicity: ['3v 67ebd6e9-d0ad-4b29-8d2b-3bfec03ff2cb', { 'BusinessProcess': '0 52fd6c27-ff2f-4fc9-88c4-706b1788d3c2' }],
+    NumberType: ['2ve 60643a07-120a-4a63-9dba-67369c0f0145', { 'BusinessProcess': '2ve 6bf0e946-bc0a-4c14-ae2a-ef91a97130e6',
+        'Task': '2ve 069171dd-c9aa-4c92-99a0-dd54e2ab3df7' }],
+    Numerator: '2ve 216e0434-4ec5-4d1b-8e60-643d982d5fd9',
+    ObjectModule: '0e a637f77f-3840-441d-a1c3-699c8c5cb7e0',
+    ObjectPresentation: '3v d79e10d1-ebb6-46c3-a053-55c3b7248b7e',
+    OnMainServerUnavalableBehavior: '0 4994a976-b6d8-4efa-9484-2891e0d31f80',
+    OrderLength: '2v a68050bb-abb0-4f4a-93b0-7512211e20e1',
+    Owners: '2v b69601f0-4cf6-11d4-9415-008048da11f9',
+    Package: '0e 2153da00-9515-40fd-b57e-39adf28c839f',
+    ParameterUseMode: '0 5aa63d14-f91f-4329-9cc2-03d9dfd84146',
+    ParentField: '0 74ec4e99-d43b-4889-b56e-dc3397d39714',
+    Password: '0 a55d20a7-521a-4809-9aaa-e6af353e746e',
+    PasswordMode: '0 90ae4b5d-e0fd-49ef-a008-d67c1e75038c',
+    PeriodAdjustmentLength: '2v f232967b-c621-455e-a842-8a1c3e91f797',
+    Periodicity: '2v a49c7a4a-8cb5-4f8b-a034-4e8f257ada40',
+    Picture: ['3v 58e51e5d-aee0-41ea-89c0-b0962a74d237', { 'CommonPicture': '0e 02f3f4dd-36ab-4fd0-a714-1f48d478e678' }],
+    PostInPrivilegedMode: '0 99d272f6-0aeb-4743-9295-3aa0b2c27356',
+    Posting: '0 68548ca0-1f29-11d6-a3c7-0050bae0a776',
+    Predefined: ['0e f440939a-f130-413b-9c9a-2b18c4af69c6', { 'Bot': '0 9b7906a8-cb30-45b1-9fc7-426833c2f3ce',
+        'ScheduledJob': '0 07ea7a90-663a-48cc-a132-b2cd62dec212', 'WebSocketClient': '0 936dde56-19be-4920-b47c-365b19e54500' }],
+    PredefinedDataUpdate: '0 e0f7a40c-d85a-468b-a598-d816bef1bb6c',
+    PresentationField: ['2ve 489424a7-3c35-4603-b7ab-db2f0d94b108', { 'Table': '2ve b5937463-8629-4b26-b4ee-7914d9ac1d82' }],
+    Privileged: '0 334033a1-6bda-4dba-bc6d-0095d1b66f0b',
+    PrivilegedGetMode: '0 2cb2a601-2817-4d6a-838c-a9caf79e4f47',
+    ProcedureName: '0 35c0830c-c0cc-462a-ab18-9ddc77f18703',
+    QuickChoice: ['0 6e3a1131-37a3-4da5-8895-572d9d0c9db6', { 'Catalog': '0 1b3ecd33-43d7-45e4-a012-776d95785465',
+        'ChartOfAccounts': '0 1b3ecd33-43d7-45e4-a012-776d95785465', 'ChartOfCalculationTypes': '0 1b3ecd33-43d7-45e4-a012-776d95785465',
+        'ChartOfCharacteristicTypes': '0 1b3ecd33-43d7-45e4-a012-776d95785465', 'DimensionTable': '0 1b3ecd33-43d7-45e4-a012-776d95785465',
+        'Enum': '0 1b3ecd33-43d7-45e4-a012-776d95785465', 'ExchangePlan': '0 1b3ecd33-43d7-45e4-a012-776d95785465', 'Table': '0 1b3ecd33-43d7-45e4-a012-776d95785465' }],
+    ReadOnly: ['2ve 9ca892ac-d677-4705-b723-51e8fc422545', { 'Table': '2ve a57d5e9c-3d4d-4824-a8e0-168f2137385f' }],
+    RealTimePosting: '0 6c363173-16b4-4fe9-93d9-c2c4193e4065',
+    ReceiveMessageProcessing: '0 8a054f40-1922-4331-9c14-8dfc07f2e860',
+    RecordPresentation: '3v b2f35c4e-8ffd-4e78-bb87-f7a7f14916e3',
+    RecordSetModule: '0e 9f36fd70-4bf4-47f6-b235-935f73aab43f',
+    References: '2v 0f1aacc0-7817-41c0-8f6f-609b13fdb337',
+    RegisterRecords: '0 c4b08de0-35eb-11d6-a3c7-0050bae0a776',
+    RegisterRecordsDeletion: '0 cb89c6e0-1f2a-11d6-a3c7-0050bae0a776',
+    RegisterRecordsMap: '0 d9e30cc0-35ef-11d6-a3c7-0050bae0a776',
+    RegisterRecordsWritingOnPost: '0 ffb10f15-34c5-4e17-846c-aa3415eb0f96',
+    RegisterType: '2v bd533460-4001-11d6-a3c7-0050bae0a776',
+    RegisteredDocuments: '2v ed852bb0-0b24-11d6-b9b8-0050bae0a95d',
+    Representation: '0 a5085b15-9218-4da8-b2e1-3c5d357b9f82',
+    RestartCountOnFailure: '0 b33f19f8-5fe5-4559-89c6-31a873a3fd38',
+    RestartIntervalOnFailure: '0 dba7697a-4f98-4bf6-a8d6-c985a9004004',
+    ReturnValue: '2ve 1a732a15-aa56-46ed-a102-352eb30cd90c',
+    ReturnValuesReuse: '2v 07ddee68-6fc0-4b88-9616-7792446d12b8',
+    ReuseSessions: '0 e1d1cc9f-5e20-4065-9205-c502efb5f8ec',
+    Rights: '3e 3245b9fe-57f9-43dc-9c11-030f0617ce16',
+    RootURL: '0 4ffaf6d7-3efc-4211-aa30-f0a301ce1032',
+    Schedule: ['2v d35dfaf3-843a-4745-b0fe-d47d325573a8', { 'ScheduledJob': '0e ae7c9d76-384b-4ad8-ae2e-9335eac74f26' }],
+    ScheduleDate: '2v c2cf06ca-3429-48c0-a02d-0df4330f6e1e',
+    ScheduleLink: '0 66a5007c-20ab-414d-8b80-85633984c81c',
+    ScheduleValue: '2v 942f4471-e1cd-4bcf-8206-ff65bd4737cb',
+    SearchStringModeOnInputByString: '0 5bd5743d-bf9a-43bc-b7a9-c1a0b5984f78',
+    SeparatedDataUse: '2v 6afd32d1-6c03-4ca8-ba49-a6df3d70c22b',
+    SequenceFilling: '0 78019747-bba9-4901-9e02-3646ae7a0424',
+    Server: '2v 6275a02e-96f0-4347-975a-2d661e6a0675',
+    ServerCall: '2v c474bab9-d13a-4fbd-bfb0-9214d6dc2fde',
+    ServerURL: '0 4cdd958b-bdd6-4499-a349-674a5a514c5c',
+    SessionMaxAge: '0 d58dbde9-0ae8-406f-a288-13c7a5670dd6',
+    SettingsStorage: '0 df9755ae-d8fb-48b6-80fa-ec97cb875921',
+    Shortcut: '0 7f647b00-8821-4452-b29c-0e953d757fde',
+    Source: '3v 41721fe8-6dcb-4585-9ec2-5577d430cf6b',
+    StandardAttributes: '0 03f171e8-326f-41c6-9fa5-932a0b12cddf',
+    StandardTabularSections: '0 28db313d-dbc2-4b83-8c4a-d2aeee708062',
+    Style: '0e 78205e58-fa2b-4ba4-a423-2f91348e2c52',
+    SubordinationUse: '0 d88cdc71-8447-43bf-b566-0b7a55472238',
+    Synonym: '3v cf4abea3-37b2-11d4-940f-008048da11f9',
+    TableDataType: '2ve 14c0a585-f30b-428b-8ed3-9c6563826997',
+    TableType: '2v 4b8645b1-82ab-4b77-bdd2-47705b455eca',
+    Task: '2ve e0084c38-04d3-4089-a4f0-40735edd1528',
+    TaskNumberAutoPrefix: '0 4299d32f-a415-498a-85bf-a20c8b1200d1',
+    Template: ['0e 8eb4fad1-1fa6-403e-970f-2c12dbb43e23', { 'HTTPService/URLTemplate': '0 f6d1e9d1-96c6-400e-8d19-1f291c7c0d2f' }],
+    TemplateType: '3va 84bb2ea5-9bcf-47e8-9d48-1b72249944a9',
+    Timeout: '0 854859fa-91f9-4b12-805b-6caaf7111a93',
+    ToolTip: ['3v 4690ff70-e3fa-4914-9127-6a9acc5fc949', { 'AccountingRegister/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682',
+        'AccumulationRegister/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682', 'BusinessProcess/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682',
+        'CalculationRegister/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682', 'Catalog/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682',
+        'ChartOfAccounts/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682', 'ChartOfCalculationTypes/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682',
+        'ChartOfCharacteristicTypes/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682', 'CommandGroup': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682',
+        'CommonCommand': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682', 'DataProcessor/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682',
+        'Document/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682', 'DocumentJournal/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682',
+        'Enum/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682', 'ExchangePlan/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682',
+        'FilterCriterion/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682', 'InformationRegister/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682',
+        'Report/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682', 'Table/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682',
+        'Task/Command': '3v 4c3288f7-2704-4f31-9bf3-4b8e8e080682' }],
+    Transactioned: '0 b9460636-d17c-437e-b82a-e56c91a302bc',
+    TransactionsIsolationLevel: '0 13b847d2-79e2-43cf-aa06-0c04e47c1ea9',
+    TransferDirection: '0 be1baeb7-4753-4fb7-94eb-f18117735764',
+    Type: ['2v b1053250-abe6-11d4-9434-004095e12fc7', { 'ExternalDataSource/Function': '3v b1053250-abe6-11d4-9434-004095e12fc7',
+        'StyleItem': '2v 1ab4ba03-e4e6-4bf0-93e9-fcc28cc67567' }],
+    TypeReductionMode: '2VE 3b10624f-1e3d-495d-8093-25225efc5313',
+    UnfilledParentValue: '0 f2b51318-20cc-4aa2-8193-0aad9c6efe27',
+    UnpostInPrivilegedMode: '0 14076db5-1fdc-4ba4-b9f1-9714c8363c89',
+    UpdateDataHistoryImmediatelyAfterWrite: '0 0912c390-3c7e-4de9-abd0-f9c9cb19f0e6',
+    Use: ['0 37f2fa99-b276-11d4-9435-004095e12fc7', { 'FunctionalOptionsParameter': '0 326fef5e-7e6d-4604-98ae-da47cc22d546',
+        'ScheduledJob': '0 84add6a6-0384-4af6-8094-f5ec355d5cee' }],
+    UseInInterfaceCompatibilityMode: '2v c137bf33-c377-41a9-a131-f0c6ef763891',
+    UseInTotals: '0 3af11bfd-c4f3-43b9-9ef1-6f4c1310e6dd',
+    UseOSAuthentication: '0 fddabaf4-ac47-4492-be60-0410b7580b3b',
+    UseOSProxy: '0 6b25825a-792a-4378-bbdd-02db80db9bbf',
+    UseOneCommand: '0 0e30a46e-01c4-4fb7-876d-41c1ddf36b66',
+    UsePurposes: '0 da648ef9-2f12-418f-8e2f-8956bc10a66f',
+    UseStandardCommands: ['0 d7be18bc-9899-48dd-8100-92dafc4dedea', { 'FilterCriterion': '3v d7be18bc-9899-48dd-8100-92dafc4dedea' }],
+    User: '0 2fa51bc5-fbd1-4294-baf0-7f5c3ba7ce2f',
+    UsersSeparation: '0 2c53666f-7e17-4191-a01c-e2bc04859960',
+    Value: '3v 36e0f718-e0ba-4369-af8b-aff9a4ad7a35',
+    ValueManagerModule: '0e 3e58c91f-9aaa-4f42-8999-4baf33907b75',
+    VariantsStorage: '0 70b23efb-6bc8-4d80-b36f-466417e36014',
+    WSDefinition: '0e c33c1fd7-071a-442d-af52-f4bb13eff423',
+    WriteMode: '2v 09c412e0-0f30-11d6-a3c7-0050bae0a776',
+    XDTOPackages: '3v 804f486d-b754-4e21-8afa-0b0bf51098f5',
+    XDTOReturningValueType: '0 4f239ce7-e38f-4ee4-95bc-8a48f81eae85',
+    XDTOValueType: '0 2690bd62-1aef-4aed-ae0f-6b399f4a119c'
+};
+/* the same for the root of an extension, in the order its states are written */
+var ADOPTED_ROOT = {
+    DefaultRunMode: '2v c6c6cdec-9de1-431f-b17a-e442eebf86c1',
+    UsePurposes: '2v da648ef9-2f12-418f-8e2f-8956bc10a66f',
+    DefaultRoles: '3v 6a447e3f-d9d7-4c97-a239-87e3fe6d8055',
+    UpdateCatalogAddress: '0 b95a55fd-5334-45a9-8189-fdcbb6d71ade',
+    ParentConfigurations: '0e 75c3042f-989a-47e4-a142-37a2e1b93f12',
+    ManagedApplicationModule: '0e d22e852a-cf8a-4f77-8ccb-3548e7792bea',
+    SessionModule: '0e 9b7bbbae-9771-46f2-9e4d-2489e0ffc702',
+    ExternalConnectionModule: '0e a4a9c1e2-1e54-4c7f-af06-4ca341198fac',
+    OrdinaryApplicationModule: '0e a78d9ce3-4e0c-48d5-9863-ae7342eedf94',
+    IncludeHelpInContents: '0 1f2b167a-25fe-4f47-8710-933567dfa7d9',
+    Help: '0e 038b5c85-fb1c-4082-9c4c-e69f8928bf3a',
+    UseManagedFormInOrdinaryApplication: '0 da451f2d-2b84-4c22-a1b4-f3ff02bc87a7',
+    UseOrdinaryFormInManagedApplication: '0 fe4e2ec0-716b-42ab-a1c4-dfa8dd242b3d',
+    AdditionalFullTextSearchDictionaries: '0 24ff84da-3683-4c92-8bcd-03f6eb5a208b',
+    CommonSettingsStorage: '0 982ff47a-aba8-41b2-aedb-cde5e10291a2',
+    ReportsUserSettingsStorage: '0 932a87cf-144c-449f-970f-19835d547068',
+    ReportsVariantsStorage: '0 ce176ad6-af25-4ec7-a660-750772e493ff',
+    FormDataSettingsStorage: '0 7afdfce2-d83a-4762-b863-06f720de2d86',
+    DynamicListsUserSettingsStorage: '0 ce445614-63e1-43ba-910d-72105140e94f',
+    URLExternalDataStorage: '0 43a0ac9c-210e-4571-af7e-6ebab49a4dce',
+    Content: '0 c6690627-40cf-4741-8719-4e7feb832b84',
+    DefaultReportForm: '3v 3858755b-07b8-4c0b-a7b1-b013192a5863',
+    DefaultReportVariantForm: '3v 700a5dda-3341-45c2-974e-3c8bfb318228',
+    DefaultReportSettingsForm: '3v a78774fa-ae3b-4450-a0d1-22d5654af1bb',
+    DefaultReportAppearanceTemplate: '0 b73fb5ab-f9e5-4855-8b20-8c1b12f0d41b',
+    DefaultDynamicListSettingsForm: '3v f71e5124-a281-4192-bc51-3be41a230a11',
+    DefaultSearchForm: '3v 5e3c8a23-7453-4785-a338-2c0d78700e74',
+    DefaultDataHistoryChangeHistoryForm: '3v 0770647c-f103-4c3a-a834-144df18a2938',
+    DefaultDataHistoryVersionDataForm: '3v 5e815a7a-f20f-4a57-a5d0-01c2ceba0dbe',
+    DefaultDataHistoryVersionDifferencesForm: '3v 6c487f40-583b-4100-ac4b-7f9ab2678557',
+    DefaultCollaborationSystemUsersChoiceForm: '3v 2e69c9c8-7383-438f-a424-29ebaa7dc015',
+    AuxiliaryReportForm: '3v e0fc09aa-cccb-45ec-b0b2-9467af5d05de',
+    AuxiliaryReportVariantForm: '3v ebff9bec-13bb-49de-934b-e9e0a0f859da',
+    AuxiliaryReportSettingsForm: '3v 1a0ae3f2-3f27-410b-acba-d9ee82e32c10',
+    AuxiliaryDynamicListSettingsForm: '3v 93303a02-5bd8-4864-bf74-abda2fd24d62',
+    AuxiliaryDataHistoryChangeHistoryForm: '3v 7e674d01-addd-41dc-a2a8-527ef98a8dcb',
+    AuxiliaryDataHistoryVersionDataForm: '3v f68f24d0-dfa6-4ee9-b4d0-de64ddabf0e4',
+    AuxiliaryDataHistoryVersionDifferencesForm: '3v f52f3599-b4f1-47be-831c-f10be5b069b2',
+    AuxiliaryCollaborationSystemUsersChoiceForm: '3v 3397beb5-1107-4def-9183-c867cab2d4c0',
+    RequiredMobileApplicationPermissions: '0 3431bd92-4a73-4ace-aace-191f9fdeaea2',
+    UsedMobileApplicationFunctionalities: '0 cca11de4-1e73-4988-8c35-2ae49b6c616c',
+    MobileClientSignature: '0e 00cfc4d0-27ff-4b1d-b96c-0c579bb28916',
+    StandaloneConfigurationRestrictionRoles: '0 39bfa4e0-334f-428c-803b-9227445f1788',
+    MobileApplicationURLs: '0 4c65c2ac-e8ea-46b9-873d-81660cc4c5c0',
+    AllowedIncomingShareRequestTypes: '0 61504080-8acd-43f6-b42c-1a3412b2ded4',
+    CommandInterface: '0e 7f676314-716a-4d54-8335-a71a3857b21c',
+    HomePageWorkArea: '0e 740eb5f6-e214-4e30-aefa-f15bab91c688',
+    MainSectionCommandInterface: '0e 9dfcabbf-6a7a-48aa-8721-df5e78b367c6',
+    MainSectionPicture: '0e 6dece861-bb9b-4acd-a35e-5b514531abe1',
+    ClientApplicationInterface: '0e e90d4b34-b805-46bb-8468-3e247df53c38',
+    MainClientApplicationWindowInterfaceVariant: '0 2fa2e50c-2840-4073-8b50-e6b78d8a5112',
+    ClientApplicationTheme: '0 ac932464-aba3-4ec5-5d5e-ea639daa8649',
+    MainClientApplicationWindowMode: '0 648d83d8-0468-49a5-a50f-070e7846a231',
+    ClientApplicationWindowsOpenVariant: '0 bf88448f-704c-4fcd-ad70-9321aa09723a',
+    DefaultInterface: '0 4c4a88c2-ce59-4124-9369-ddcaccc05740',
+    DefaultStyle: '3v ac8f7099-e6c4-4a11-aa97-26105d03cfbc',
+    DefaultLanguage: '2v 15e3462b-bc9b-40cd-9d9f-dc0922f84560',
+    Logo: '0e 3035a9db-d6b2-450e-8b22-4430577f8dab',
+    Splash: '0e d98a8e01-7219-41ce-9f23-dada0860b9bf',
+    DataLockControlMode: '0 eb610a9d-686b-4e90-8629-8713c914aa2d',
+    BinaryDataStorageMode: '0 e20689a6-b18e-43af-8490-49476b8f216e',
+    BinaryDataBlockStorageUseMode: '0 26af5caf-772e-478e-9fe5-156642df6d53',
+    ObjectAutonumerationMode: '0 74fc3305-e7f0-4389-918e-f74a105d316c',
+    ModalityUseMode: '2v 3a5cca5c-0675-43df-80ca-2cf5163335f2',
+    SynchronousPlatformExtensionAndAddInCallUseMode: '2v 94f2cd02-0fa8-4468-9bba-69e6ef9c4245',
+    InterfaceCompatibilityMode: '2v cbd1f1ed-72d3-4da3-bd02-c643d9595b7d',
+    Version85InterfaceMigrationMode: '2v 5c46b26c-d9b5-4d77-bf05-cdbb7178af13',
+    DatabaseTablespacesUseMode: '2v 9497ea6f-b3d2-433d-ab38-7c562e2932ab',
+    DynamicDataRestructuringUseMode: '0 43c14fff-321b-468e-8269-2c2c39cd91b2',
+    CompatibilityMode: '2v 161bc4c0-4cc0-4382-a045-f58f25e24783'
+};
+/* kinds the tables were not learned on (a language, an interface) have rules of their own */
+function adoptedProperty(kind, name, profile) {
+    // A document lists its register records whatever its states say.
+    if (kind === 'Document' && name === 'RegisterRecords') return null;
+    var table = kind === 'Configuration' ? ADOPTED_ROOT : ADOPTED_PROPERTIES;
+    var row = Object.hasOwn(table, name) && kind !== 'Language' && kind !== 'Interface' && table[name];
+    if (!row) return null;
+    if (Array.isArray(row)) row = row[1][kind] || row[0];
+    var at = row.indexOf(' '), flags = row.slice(0, at), latest = profile === '854';
+    return { id: row.slice(at + 1), given: flags[0], shown: flags.includes('v') || latest && flags.includes('V'), extended: flags.includes('e') || latest && flags.includes('E'),
+        always: flags.includes('a'), anyState: flags.includes('x') };
+}
+/* the place of a state whose property is a file: after this property, in the order of this list among several at one place */
+var MODULES_AFTER = { AccountingRegister: 'AuxiliaryListForm', AccumulationRegister: 'IncludeHelpInContents', InformationRegister: 'IncludeHelpInContents',
+    DocumentJournal: 'IncludeHelpInContents', Recalculation: 'Synonym', CalculationRegister: 'ChartOfCalculationTypes', Cube: 'Explanation', Table: 'Explanation',
+    DimensionTable: 'Explanation', Sequence: 'RegisterRecords', BusinessProcess: 'UseStandardCommands', Task: 'UseStandardCommands', Catalog: 'AuxiliaryFolderChoiceForm',
+    ChartOfCharacteristicTypes: 'AuxiliaryFolderChoiceForm', ChartOfAccounts: 'AuxiliaryChoiceForm', ChartOfCalculationTypes: 'AuxiliaryChoiceForm', Document: 'AuxiliaryChoiceForm',
+    ExchangePlan: 'AuxiliaryChoiceForm', Constant: 'ChoiceHistoryOnInput', DataProcessor: 'AuxiliaryForm', Enum: 'ListPresentation', FilterCriterion: 'ListPresentation',
+    Report: 'SettingsStorage', SettingsStorage: 'AuxiliaryLoadForm' };
+var FILE_STATE_AFTER = {
+    Help: 'IncludeHelpInContents', Form: 'Synonym', Template: { Template: 'TemplateType', CommonTemplate: 'TemplateType' }, Picture: { CommonPicture: 'Synonym' }, Style: 'Synonym', Rights: 'Synonym', Package: 'Namespace',
+    WSDefinition: 'LocationURL', Schedule: { ScheduledJob: 'Key' }, CommandInterface: 'UseOneCommand', CommandModule: 'Shortcut', MainAnalyticsSystemSchema: 'MainDataCompositionSchema',
+    Module: { Bot: 'Picture', CommonModule: 'Synonym', HTTPService: 'RootURL', IntegrationService: 'ExternalIntegrationServiceAddress', WebService: 'Namespace', WebSocketClient: 'AutoConnect' },
+    Content: { ExchangePlan: 'DescriptionLength' },
+    Predefined: { Catalog: 'Characteristics', ChartOfCharacteristicTypes: 'Characteristics', ChartOfAccounts: 'StandardTabularSections', ChartOfCalculationTypes: 'StandardTabularSections' },
+    ObjectModule: MODULES_AFTER, ValueManagerModule: MODULES_AFTER, RecordSetModule: MODULES_AFTER, ManagerModule: MODULES_AFTER, Flowchart: 'UseStandardCommands',
+    Aggregates: 'EnableTotalsSplitting',
+    AdditionalIndexes: { AccountingRegister: 'FullTextSearch', CalculationRegister: 'FullTextSearch', AccumulationRegister: 'EnableTotalsSplitting', DocumentJournal: 'StandardAttributes',
+        Sequence: 'DataLockControlMode', Task: 'Characteristics', '': 'ExecuteAfterWriteDataHistoryVersionProcessing' },
+    BinaryDataStorageLocationUse: { AccountingRegister: 'FullTextSearch', AccumulationRegister: 'FullTextSearch', CalculationRegister: 'FullTextSearch', '': 'DataHistory' },
+    BinaryDataStorageLocationUseField: { AccountingRegister: 'FullTextSearch', AccumulationRegister: 'FullTextSearch', CalculationRegister: 'FullTextSearch', '': 'DataHistory' }
+};
+var FILE_STATES = Object.keys(FILE_STATE_AFTER);
+/* the members of an object: forms, templates and commands last in this order, whatever the learned shape saw (no exception in
+ * 140 000 descriptors of 239 exports); only a document's forms come before its tabular sections, a task's forms and templates
+ * before its addressing attributes */
+function childOrder(kind, learned, found) {
+    var order = learned.concat(found.filter(function (tag) { return learned.indexOf(tag) < 0; }))
+        .filter(function (tag) { return tag !== 'Form' && tag !== 'Template' && tag !== 'Command'; });
+    var addressing = kind === 'Task' ? order.indexOf('AddressingAttribute') : -1;
+    if (addressing >= 0) order.splice(addressing, 0, 'Form', 'Template');
+    else if (kind === 'Document' && order.indexOf('TabularSection') >= 0) order.splice(order.indexOf('TabularSection'), 0, 'Form');
+    ['Form', 'Template', 'Command'].forEach(function (tag) { if (order.indexOf(tag) < 0) order.push(tag); });
+    return order;
+}
+function fileStatePlace(kind, name, order) {
+    var after = Object.hasOwn(FILE_STATE_AFTER, name) && FILE_STATE_AFTER[name];
+    if (after && typeof after === 'object') after = after[kind.split('/')[0]] || after[''];
+    var at = after ? order.indexOf(after) : -1;
+    return at < 0 ? -1 : at + (1 + FILE_STATES.indexOf(name)) / 100;
+}
+var adoptedRulesCache = new WeakMap(), NEVER_PRESENT = { path: '@belong', present: [] };
+/* the root of an extension by an older build: the cells only ever grew at the end, so the current body's rules read what the older one holds
+ * (the shapes learned apart knew twenty properties; version 59 was none of them) */
+function extensionRootRules(fmt, sig) {
+    var m = /^(9cd510cd-abfc-11d4-9434-004095e12fc7\/2>1\/\d+)>(\d+)\/(\d+)>0\/2$/.exec(sig || '');
+    if (!m || +m[2] < 56 || +m[2] >= 68) return null;
+    var key = '9cd510cd-abfc-11d4-9434-004095e12fc7/2>1/28>68/61>0/2', current = rules().kinds[fmt].Configuration[key];
+    if (!current) return null;
+    var root = configurationRules(current, key, false), props = Object.assign({}, root.props), missing = {};
+    Object.keys(props).forEach(function (tag) {
+        var cell = /^\.3\.1\.1\.(\d+)$/.exec(props[tag].path || '');
+        if (cell && +cell[1] >= +m[3]) missing[tag] = tag === 'KeepMappingToExtendedConfigurationObjectsByIDs' ? 'true' : '';
+    });
+    propertyDefaults(props, missing);
+    // Versions 67 and 68 use a compact code for 8.2.13 alongside full platform version numbers.
+    if (m[2] === '67' || m[2] === '68') props.CompatibilityMode = Object.assign({}, props.CompatibilityMode, {
+        over: { path: props.CompatibilityMode.path, map: { '2': '<CompatibilityMode>Version8_2_13</CompatibilityMode>' } }
+    });
+    // Its contained objects are laid out as the build had them.
+    var learned = rules().kinds[fmt].Configuration[sig];
+    return Object.assign({}, root, { props: props }, learned && { internal: learned.internal, internalGen: learned.internalGen });
+}
+/* the rules of a record in an extension: an adopted object's property is there by its own state, whatever the corpora implied */
+function adoptedRules(kind, R, profile) {
+    if (!R || !R.props) return R;
+    var byProfile = adoptedRulesCache.get(R), key = kind + (profile === '854' ? ':854' : '');
+    if (!byProfile) adoptedRulesCache.set(R, byProfile = {});
+    if (byProfile[key]) return byProfile[key];
+    var props = Object.assign({}, R.props), order = R.order;
+    if (kind !== 'Configuration' && kind !== 'Language' && kind !== 'Interface') {
+        props.ObjectBelonging = { conv: 'const', value: '<ObjectBelonging>Adopted</ObjectBelonging>', presence: { path: '@belong', present: ['1'] } };
+        props.ExtendedConfigurationObject = { path: '@eco', conv: 'ref', presence: { path: '@ps:9595ddd6-e72c-47ad-a156-672db811628c', present: ['2'] } };
+        order = ['ObjectBelonging'].concat(order.filter(function (tag) { return tag !== 'ObjectBelonging' && tag !== 'ExtendedConfigurationObject'; }));
+        order.splice(Math.max(order.indexOf('Name'), order.indexOf('Synonym'), order.indexOf('Comment')) + 1, 0, 'ExtendedConfigurationObject');
+    }
+    Object.keys(props).forEach(function (tag) {
+        var known = props[tag] && adoptedProperty(kind, tag, profile);
+        if (!known) return;
+        // 102: a check 8.5.4 stores for the state Checked of an older export.
+        // 1: the root's value as an older build left it.
+        var states = [known.given === '2' ? '2' : '3', '2', '3', '4', '102'].concat(kind === 'Configuration' ? ['1'] : []).filter(function (x, i, all) { return all.indexOf(x) === i; });
+        // An object of the extension's own has no states to go by.
+        var own = props[tag].presence;
+        if (own && !own.belong && String(own.path).indexOf('@ps:') === 0) own = null;
+        props[tag] = Object.assign({}, props[tag], { presence: Object.assign({ path: '@belong', present: ['0', 'undef'] }, own,
+            { adopted: known.always ? { path: '@belong', present: ['1'] } : known.shown ? { path: '@ps:' + known.id, present: states } : NEVER_PRESENT }) });
+    });
+    // What a borrowed dimension of a recalculation stands for is the configuration's: the dump does not name it.
+    if (kind === 'Recalculation/Dimension') ['RegisterDimension', 'LeadingRegisterData'].forEach(function (tag) {
+        if (props[tag]) props[tag] = Object.assign({}, props[tag], { presence: { path: '@belong', present: ['0', 'undef'] } });
+    });
+    return (byProfile[key] = Object.assign({}, R, { props: props, order: order }));
+}
+
 /* InternalInfo: the generated types by the kind's template, then the states
  * of properties an extension changes (the name block's pairs: 3 extended,
  * 4 notify; 2 and 0 are not written), in the kind's order; when both are
  * empty, <InternalInfo/> or nothing as the kind and belonging say */
-function statePropertyNames(kind, recordRules, state) {
-    var PS = rules().pstate || {}, names = (PS.names || {})[kind] || {};
-    if (state !== '4') return names;
-    // Checked-property UUIDs also name notifications. Keep implicit Extended
-    // properties outside that dictionary: their state 3 is not always exported.
-    var result = Object.assign({}, names);
-    Object.keys(recordRules && recordRules.props || {}).forEach(function (tag) {
+function statePropertyNames(kind, recordRules, state, profile) {
+    var PS = rules().pstate || {}, names = (PS.names || {})[kind] || {}, result = {};
+    // The learned names serve what the table does not know: the root's own properties.
+    Object.keys(names).forEach(function (id) { if (state !== '2' && !adoptedProperty(kind, names[id], profile)) result[id] = names[id]; });
+    var key = kind + ':' + state + ':' + (profile === '854' ? '854' : ''), known = adoptedStateNames[key];
+    if (!known) {
+        known = adoptedStateNames[key] = {};
+        var table = kind === 'Configuration' ? ADOPTED_ROOT : ADOPTED_PROPERTIES;
+        Object.keys(table).forEach(function (name) {
+            var row = table[name], property = adoptedProperty(kind, name, profile);
+            if (!property) return;
+            // An id of two names belongs to the one this kind has.
+            if (state === '4' ? !property.anyState : property.extended && (state === '3' || property.anyState)) (known[property.id] ||= []).push([name, Array.isArray(row) && !!row[1][kind]]);
+        });
+    }
+    var has = recordRules && recordRules.props || {};
+    Object.keys(known).forEach(function (id) {
+        var named = known[id].find(function (x) { return x[1]; }) || known[id].find(function (x) { return has[x[0]]; }) || known[id][0];
+        result[id] = named[0];
+    });
+    if (state !== '4') return result;
+    // Kinds outside the table: checked-property UUIDs also name notifications.
+    Object.keys(has).forEach(function (tag) {
         function visit(pr) {
             if (!pr) return;
             if (typeof pr.path === 'string' && pr.path.indexOf('@ps:') === 0 && !result[pr.path.slice(4)]) result[pr.path.slice(4)] = tag;
             visit(pr.adopted);
         }
-        visit(recordRules.props[tag].presence);
+        visit(has[tag].presence);
     });
     return result;
+}
+var adoptedStateNames = Object.create(null);
+/* name -> the id its state is stored under, for a kind's records of these rules */
+function adoptedPropertyIds(kind, recordRules, profile) {
+    var names = statePropertyNames(kind, recordRules, '4', profile), ids = Object.create(null);
+    var fixed = statePropertyNames(kind, recordRules, '2', profile);
+    Object.keys(fixed).forEach(function (id) { ids[fixed[id]] = id; });
+    Object.keys(names).forEach(function (id) { ids[names[id]] = id; });
+    Object.keys(recordRules && recordRules.props || {}).forEach(function (tag) {
+        var known = adoptedProperty(kind, tag, profile);
+        if (known) ids[tag] = known.id;
+    });
+    // The former name of the same state.
+    if (kind === 'CommonModule' && ids.ClientOrdinaryApplication) ids.Client = ids.ClientOrdinaryApplication;
+    var own = kindProperties(kind);
+    Object.keys(ids).forEach(function (name) {
+        if (kind !== 'Configuration' && !own[name] && FILE_STATES.indexOf(name) < 0 && name !== 'ExtendedConfigurationObject' && name !== 'Client') delete ids[name];
+    });
+    return ids;
+}
+/* the properties any record shape of a kind holds, of either format */
+var kindPropertiesCache = Object.create(null);
+function kindProperties(kind) {
+    if (kindPropertiesCache[kind]) return kindPropertiesCache[kind];
+    var all = Object.create(null), kinds = rules().kinds;
+    Object.keys(kinds).forEach(function (fmt) {
+        var shapes = kinds[fmt][kind] || {};
+        Object.keys(shapes).forEach(function (sig) { Object.keys(shapes[sig].props || {}).forEach(function (tag) { all[tag] = true; }); });
+    });
+    return (kindPropertiesCache[kind] = all);
 }
 function internalBlock(ctx, kind, R, rec, owner, notes, where) {
     var tpl = R.internal || '-', gen = [];
@@ -3603,22 +4275,34 @@ function internalBlock(ctx, kind, R, rec, owner, notes, where) {
         if (t === null) notes.push(where + ': InternalInfo не переведён');
         else gen = t.split(NL).slice(1, -1);
     }
-    var PS = rules().pstate || {}, names = (PS.names || {})[kind] || {}, order = (PS.order || {})[kind] || [], nb = rec.nb, ps = [];
+    var PS = rules().pstate || {}, order = (PS.order || {})[kind] || [], nb = rec.nb, ps = [];
     /* an object of the extension's own writes no states: only an adopted one extends properties
      * (seen on forms: 60 own forms with state 3 have none in the export, 2282 adopted have it) */
-    var seenStates = Object.create(null), notifyNames;
+    var seenStates = Object.create(null), notifyNames, extendedNames, checkedNames;
     if (nb && /^\d+$/.test(nb[6]) && S(nb[5]) !== '0') for (var q = 0; q < +nb[6]; q++) {
         var id = nb[7 + 2 * q], code = nb[8 + 2 * q];
         // The native exporter uses the first state for a repeated property UUID.
         if (seenStates[id]) continue;
         seenStates[id] = true;
-        var st = (PS.states || {})[code], name = names[id];
-        if (code === '4') name = (notifyNames || (notifyNames = statePropertyNames(kind, R, code)))[id];
+        var st = (PS.states || {})[code], name;
+        if (code === '4') name = (notifyNames || (notifyNames = statePropertyNames(kind, R, code, ctx.profile)))[id];
+        if (code === '4' && !name && (name = statePropertyNames(kind, R, '2', ctx.profile)[id])) st = 'Extended';
+        else if (code === '2') {
+            name = (checkedNames || (checkedNames = statePropertyNames(kind, R, code, ctx.profile)))[id];
+            if (name) st = 'Extended';
+            else if (ctx.profile === '854' && nb[5] === '1' && typeCheckedManually(nb, id)) {
+                name = statePropertyNames(kind, R, '4', ctx.profile)[id];
+                st = 'CheckedManual';
+            }
+        } else if (code === '102') {
+            name = statePropertyNames(kind, R, '2', ctx.profile)[id];
+            if (name) st = 'Extended';
+        } else if (code === '3') name = (extendedNames || (extendedNames = statePropertyNames(kind, R, code, ctx.profile)))[id];
         if (st && name) ps.push([name, st]);
     }
     /* an adopted subsystem extends its command interface even when the record names only another state (конфигурация В: ВнутреннееТовародвижение, 9595ddd6 alone) */
     if (kind === 'Subsystem' && nb && /^\d+$/.test(nb[6]) && S(nb[5]) !== '0' && !ps.some(function (x) { return x[0] === 'CommandInterface'; })) ps.push(['CommandInterface', 'Extended']);
-    var typeTag = kind === 'CommonCommand' ? 'CommandParameterType' : 'Type';
+    var typeTag = typeTagOf(kind);
     var typeId = extendedTypeProperty(kind, typeTag);
     if (ctx.ext && (extendedType(nb, typeId) || extendedType(nb, typeId, '4'))) {
         ps = ps.filter(function (state) { return state[0] !== typeTag; });
@@ -3628,23 +4312,23 @@ function internalBlock(ctx, kind, R, rec, owner, notes, where) {
         ps = ps.filter(function (state) { return state[0] !== typeTag; });
         ps.push([typeTag, 'CheckedManual']);
     }
-    var propertyOrder = R.order || [];
+    var propertyOrder = kind === 'Configuration' ? Object.keys(ADOPTED_ROOT) : R.order || [];
     function stateOrder(name) {
-        // The interface mode is a separate state after the extended form itself.
-        if (kind === 'Form' && name === 'UseInInterfaceCompatibilityMode') return propertyOrder.length + 1 + order.length;
-        var position = propertyOrder.indexOf(name);
-        // Native property states follow the descriptor's property order; file
-        // properties such as modules retain their own order after those values.
-        return position >= 0 ? position : propertyOrder.length + 1 + order.indexOf(name);
+        // Native property states follow the descriptor's property order, a file property after its neighbour.
+        var position = kind === 'Configuration' ? -1 : fileStatePlace(kind, name, propertyOrder);
+        if (position < 0) position = propertyOrder.indexOf(name);
+        if (position >= 0) return position;
+        return propertyOrder.length + 1 + (order.indexOf(name) >= 0 ? order.indexOf(name) : FILE_STATES.indexOf(name) / 100);
     }
     ps.sort(function (a, b) { return stateOrder(a[0]) - stateOrder(b[0]); });
     ps.forEach(function (x) { gen.push('<xr:PropertyState>', '<xr:Property>' + x[0] + '</xr:Property>', '<xr:State>' + x[1] + '</xr:State>', '</xr:PropertyState>'); });
     if (gen.length) return ['<InternalInfo>'].concat(gen, ['</InternalInfo>']).join(NL);
     var fr = (PS.frames || {})[ctx.fmt + ':' + (ctx.ext ? 'cfe' : 'cf') + ':' + kind] || {};
+    if (ctx.ext && nb?.[5] === '0') return null;
     var key = 'b' + (nb ? S(nb[5]) : 'undefined') + (nb && /^\d+$/.test(nb[6]) && +nb[6] > 0);
+    // ibcmd writes the element for every adopted object, empty when it has nothing to say.
+    if (ctx.ext && nb?.[5] === '1' && kind !== 'Configuration' && kind !== 'Language') return '<InternalInfo/>';
     if (ctx.ext && (kind === 'WebService' || kind === 'WebService/Operation' || kind === 'XDTOPackage') && nb?.[5] !== '1') return null;
-    if (ctx.ext && (kind === 'FunctionalOption' || kind === 'StyleItem') && nb?.[5] === '0') return null;
-    if (ctx.ext && ctx.profile === '854' && kind === 'SessionParameter' && nb?.[5] === '0') return null;
     if (ctx.ext && ctx.profile === '854' && kind === 'CommonTemplate' && nb?.[5] === '1') return '<InternalInfo/>';
     var f = fr[key] || (tpl === '-' || !ctx.ext ? 'absent' : 'empty');
     if (ctx.ext && nb?.[5] === '1' &&
@@ -3688,7 +4372,8 @@ function fromOtherShapes(ctx, kind, rec, p) {
     return null;
 }
 function elementLines(ctx, kind, rec, owner, notes, where, children, ownerKind) {
-    var R = rulesOf(ctx.fmt, kind, rec.sig, !ctx.ext, ctx.profile);
+    var R = kind === 'Configuration' && ctx.ext && extensionRootRules(ctx.fmt, rec.sig) || rulesOf(ctx.fmt, kind, rec.sig, !ctx.ext, ctx.profile);
+    if (ctx.ext) R = adoptedRules(kind, R, ctx.profile);
     var tag = kind.split('/').pop();
     var out = ['<' + tag + ' uuid="' + rec.id + '">'];
     rec.kind = kind;
@@ -3717,11 +4402,11 @@ function elementLines(ctx, kind, rec, owner, notes, where, children, ownerKind) 
         } else if (ctx.profile !== '854' && (Number(checkCount) > 0 || actionWritten !== undefined && actionWritten !== '3')) {
             notes.push(where + ': ручные проверки свойств или политика отсутствующего объекта требуют формат XML 2.22');
         } else if (actionIndex > checkCountIndex + 1) {
-            var typeTag = kind === 'CommonCommand' ? 'CommandParameterType' : 'Type';
+            var typeTag = typeTagOf(kind);
             var typeId = extendedTypeProperty(kind, typeTag);
             var canExportType = R.props[typeTag]?.conv === 'type' && typeChecked(nameBlock, typeId);
             var unknownCheck = nameBlock.slice(checkCountIndex + 1, actionIndex).find(function (id) {
-                return !canExportType || id !== typeId;
+                return !(canExportType && id === typeId) && !statePropertyNames(kind, R, '4', ctx.profile)[id];
             });
             if (unknownCheck) notes.push(where + ': не переведена ручная проверка свойства ' + unknownCheck);
         }
@@ -3734,7 +4419,7 @@ function elementLines(ctx, kind, rec, owner, notes, where, children, ownerKind) 
     var header = !ctx.ext && rec.nb && isStr(rec.nb[2]) && rec.nb[2].s === rec.name ? rec.nb : null;
     var legacyPicture = !ctx.ext && kind === 'CommonPicture' && rec.sig === '2/3';
     var legacyDefaults = !ctx.ext && legacyMissingPropertyRules(kind, rec.sig);
-    var characteristicTabularAttribute = !ctx.ext && kind === 'ChartOfCharacteristicTypes/Attribute' &&
+    var characteristicTabularAttribute = kind === 'ChartOfCharacteristicTypes/Attribute' &&
         ownerKind === 'ChartOfCharacteristicTypes/TabularSection';
     var missing = [], done = {};
     R.order.forEach(function (p) {
@@ -3750,9 +4435,6 @@ function elementLines(ctx, kind, rec, owner, notes, where, children, ownerKind) 
             !/^(DataProcessors|Reports)\//.test(String(where))) return;
         /* adoption is of extensions */
         if (!ctx.ext && (p === 'ObjectBelonging' || p === 'ExtendedConfigurationObject' || p === 'ConfigurationExtensionPurpose' || p === 'KeepMappingToExtendedConfigurationObjectsByIDs')) return;
-        /* An adopted style inherits its value. In 2.22 its type is listed only when the record declares a type check. */
-        if (kind === 'StyleItem' && ctx.ext && at(rec, '@belong') === '1' &&
-            (p === 'Value' || p === 'Type' && ctx.profile === '854' && !typePropertyState(rec.nb, STYLE_ITEM_TYPE_PROPERTY))) return;
         /* of a processor's or report's attributes only a tabular section's have a fill value (5433 attributes of ERP, no exception) */
         /* an adopted one leaves them to its object (310 adopted tabular-section attributes of extensions, none lists them) */
         /* an adopted attribute of a task or a business process has no fill value (10 of 10 in the extensions) */
@@ -3801,6 +4483,8 @@ function elementLines(ctx, kind, rec, owner, notes, where, children, ownerKind) 
         if (v === null && legacyDefaults?.[p]) v = legacyDefaults[p].value;
         /* of every shape: a non-periodic register filters by period never (380 of 380) */
         if (p === 'MainFilterOnPeriod' && done.InformationRegisterPeriodicity === '<InformationRegisterPeriodicity>Nonperiodical</InformationRegisterPeriodicity>') v = '<MainFilterOnPeriod>false</MainFilterOnPeriod>';
+        /* A register of balances has every dimension in its totals, whatever the cell says (ibcmd 8.3.27). */
+        if (p === 'UseInTotals' && v && (!ctx.ext || rec.nb?.[5] === '0' && rec.ownerRecord?.nb?.[5] !== '1') && kind === 'AccumulationRegister/Dimension' && rec.ownerRecord && S(at(rec.ownerRecord, '.1.15')) === '0') v = '<UseInTotals>true</UseInTotals>';
         /* A configuration uses the exporter platform's numbered extension compatibility mode.
          * An extension keeps its stored mode. */
         if (p === 'ConfigurationExtensionCompatibilityMode' && !ctx.ext && v) {
@@ -4369,6 +5053,11 @@ function unpackConfiguration(source, opts) {
             });
         });
         ctx.styleItemOrder = styleItemOrder;
+        /* opts.objectIds(objects) → Set: a reader of a few objects asks for them alone; what they say of the others stays unnamed */
+        if (opts.objectIds) {
+            var asked = opts.objectIds(objects);
+            objects = objects.filter(function (o) { return asked.has(o.id); });
+        }
         return { ctx: ctx, objects: objects, groups: groups };
     }).then(function (st) {
         var ctx = st.ctx;
@@ -4394,6 +5083,8 @@ function unpackConfiguration(source, opts) {
             return st;
         }
         function members(o, t, full) {
+            // Configuration.xml alone names the objects and nothing of them
+            if (opts.headsOnly) return;
             var PDk = (R.predef || {})[o.kind];
             return indexMembers(ctx, o.kind, t, full, load, tree).then(function () {
                 if (PDk) return tree(o.id + PDk.suffix).then(function (pt) { if (pt) indexPredefined(ctx, o.kind, full, pt); });
@@ -4659,7 +5350,17 @@ function unpackConfiguration(source, opts) {
     }).then(function (st) {
         var ctx = st.ctx;
         if (opts.requireComplete && notes.length) return unpacked(ctx);
+        /* opts.onUnnamed(id): an id asked of the index and not found there, which a reader of a few objects needs to know */
+        if (opts.onUnnamed) PREPARED.forEach(function (k) {
+            if (!ctx[k] || typeof ctx[k] !== 'object' || ctx[k] instanceof Map) return;
+            ctx[k] = new Proxy(ctx[k], { get: function (map, id) {
+                var value = map[id];
+                if (value === undefined && typeof id === 'string') opts.onUnnamed(id, k);
+                return value;
+            } });
+        });
         ctx.metadataOnly = opts.metadataOnly;
+        ctx.headsOnly = opts.headsOnly;
         ctx.onProjectedFormValue = isExt ? opts.onProjectedFormValue : undefined;
         ctx.onProjectedDesignReference = isExt ? opts.onProjectedDesignReference : undefined;
         ctx.onLegacyCommonModule = !isExt && opts.onLegacyCommonModule;
@@ -4920,17 +5621,9 @@ function objectFiles(ctx, o, tree, load, files, notes) {
                 else walk(y, d + 1);
             });
         })(t, 0);
-        var order = (Rk && Rk.children) || Object.keys(byTag);
-        var formBeforeTemplate = o.kind === 'Enum' || !ctx.ext && ctx.fmt === '83' && o.kind === 'Catalog' && rec.sig === '47/53>0/2';
-        if (formBeforeTemplate && byTag.Form && byTag.Template && order.indexOf('Form') > order.indexOf('Template') && order.includes('Template')) {
-            order = order.map(function (tag) { return tag === 'Form' ? 'Template' : tag === 'Template' ? 'Form' : tag; });
-        }
-        if (!ctx.ext && ctx.fmt === '85' && o.kind === 'InformationRegister' && rec.sig === '29/36>0/2' &&
-            order.includes('Command') && order.indexOf('Command') < order.indexOf('Template')) {
-            order = order.map(function (tag) { return tag === 'Command' ? 'Template' : tag === 'Template' ? 'Command' : tag; });
-        }
+        var order = childOrder(o.kind, (Rk && Rk.children) || [], Object.keys(byTag));
         var jobs = [];
-        order.concat(Object.keys(byTag).filter(function (k) { return order.indexOf(k) < 0; })).forEach(function (tag) {
+        order.forEach(function (tag) {
             (byTag[tag] || []).forEach(function (it) {
                 if (typeof it === 'string') {
                     /* a member in its own stream: its name in ChildObjects, its files apart */
@@ -4949,6 +5642,7 @@ function objectFiles(ctx, o, tree, load, files, notes) {
                     var mid = hp[hp.length - 1][1][2];
                     var mrec = recordOf(it, mid, false);
                     mrec.root = it;
+                    mrec.ownerRecord = rec;
                     if (ctx.onCfRegisterResource && o.kind === 'InformationRegister' && tag === 'Resource' &&
                         mrec.sig === '8/7>27/23>2/3' && mrec.nb[0] === '3' && mrec.nb.length === 9 && mrec.nb[8] === '0' &&
                         JSON.stringify(it[0].slice(5)) === JSON.stringify(['0', ['1', NIL]]) &&
@@ -5242,7 +5936,7 @@ function moduleFiles(ctx, o, base, load, files, notes) {
     /* a common form's help went with the form: written again, another object's flush in
      * between sends the same file twice and the host's writers collide on it */
     }, Promise.resolve()).then(function () {
-        if (o.kind === 'CommonForm') return null;
+        if (o.kind === 'CommonForm' || o.kind === 'Recalculation') return null;
         var suffixes = o.kind === 'Table' || o.kind === 'Cube' || o.kind === 'DimensionTable' ? ['.0'] : undefined;
         return helpFiles(ctx, o.id, base, load, files, notes, suffixes);
     });
@@ -5315,6 +6009,7 @@ function memberFiles(ctx, o, m, base, tree, load, files, notes) {
     files[mbase + '.xml'] = documentOf(['<MetaDataObject ' + NS[ctx.profile || ctx.fmt] + '>'].concat(indent(el, 1), ['</MetaDataObject>']));
     if (m.tag === 'Form') return formFiles(ctx, o, m, mbase, load, files, notes);
     if (m.tag === 'Template') return templateFiles(ctx, m, mbase, load, files, notes);
+    if (m.tag === 'Recalculation') return moduleFiles(ctx, { kind: m.tag, id: m.id }, mbase, load, files, notes);
     return Promise.resolve();
 }
 function formFiles(ctx, o, m, mbase, load, files, notes) {
@@ -6424,6 +7119,8 @@ function predefTable(t) {
 }
 /* a chart of accounts: its columns by number (the flags' columns are named by the flag's id) */
 var ACCOUNT_COLS = { 0: '@ref', 1: 'Name', 2: 'Code', 3: 'Description', 4: 'AccountType', 5: 'OffBalance', 6: 'ExtDimensionTypes', 10000: 'Order' };
+/* the state of an item in an extension, its last number column */
+var PREDEFINED_STATES = { 0: 'Native', 1: 'AdoptedNotify', 2: 'AdoptedCheck' };
 var ACCOUNT_TYPE_ID = '872f7198-7083-4e3e-b57e-a2a9802c769e';
 var ACCOUNT_TYPE = { 0: 'Active', 1: 'Passive', 2: 'ActivePassive' };
 function predefCols(kind, PD, tb) {
@@ -6533,8 +7230,10 @@ function predefXml(ctx, kind, t, notes, where, belong, options) {
         return lines.concat([tabs + '</ExtDimensionTypes>']);
     }
     var itemDepth = 1;
+    // Only an item of an adopted object names its state in the extension.
+    var adopted = ctx.ext && belong !== undefined && String(belong) !== '0';
     function item(r, depth) {
-        var tabs = new Array(depth + 1).join('\t'), by = {}, id = null, ext = null;
+        var tabs = new Array(depth + 1).join('\t'), by = {}, id = null, ext;
         itemDepth = depth;
         tb.cols.forEach(function (c) {
             var tag = COLS[c], v = r.by[c];
@@ -6542,14 +7241,14 @@ function predefXml(ctx, kind, t, notes, where, belong, options) {
             else if (tag === '@flag') return;
             else if (tag) by[tag] = v;
             else if (Array.isArray(v) && isStr(v[0]) && v[0].s === 'N') {
-                ext = ctx.ext && String(belong) === '1' && v[1] === '0' ? 'Native' : (PD.ext || {})[(ctx.ext ? 'cfe ' : 'cf ') + v[1]];
+                if (adopted && !(ext = PREDEFINED_STATES[v[1]] || null)) bad++;
             }
         });
         /* an item of an adopted object in a record without the state column is checked as adopted (Ремонты: УчетныеЗаписиЭлектроннойПочты) */
-        if (ext === null && ctx.ext && belong !== undefined && String(belong) !== '0') ext = (PD.ext || {})['cfe 2'] || null;
+        if (ext === undefined && adopted) ext = 'AdoptedCheck';
         out.push(tabs + '<Item id="' + id + '">');
         PD.order.forEach(function (tag) {
-            if (tag === 'ExtensionState') { if (ext && ext !== '-') out.push(tabs + '\t<ExtensionState>' + ext + '</ExtensionState>'); return; }
+            if (tag === 'ExtensionState') { if (ext) out.push(tabs + '\t<ExtensionState>' + ext + '</ExtensionState>'); return; }
             if (tag === 'AccountType') { var at = by.AccountType; out.push(tabs + '\t<AccountType>' + (ACCOUNT_TYPE[Array.isArray(at) ? at[1] : ''] || '?') + '</AccountType>'); return; }
             if (tag === 'AccountingFlags') { out.push.apply(out, flagLines(tabs + '\t', r.by, tb.named, !ctx.ext && options?.accountingFlags)); return; }
             if (tag === 'ExtDimensionTypes') {
@@ -6708,7 +7407,7 @@ function configurationFiles(ctx, st, cfg, rootId, isExt, tree, load, files, note
     var rec = { root: cfg, nb: nb, sig: signature(headPath(cfg, nb[1][2]), 0), id: rootId, name: nb[2].s };
     ctx.configName = rec.name;
     if (part !== 'rest') configurationXml(ctx, st, rec, notes, files);
-    if (part === 'head' || ctx.metadataOnly) return Promise.resolve();
+    if (part === 'head' || ctx.metadataOnly || ctx.headsOnly) return Promise.resolve();
     var mods = R.modules.Configuration || [];
     return mods.reduce(function (p, m) {
         /* the modules are streams of the properties' record, not of the root */
@@ -7132,7 +7831,7 @@ function standaloneXml(ctx, t, notes) {
     if (bad) notes.push('Автономная работа: не опознано объектов: ' + bad);
     return documentOf(out);
 }
-/* the supported configuration: a stream of the root named by the id in the head of .4 {6, 0, count, id, 0, id, "version", "vendor", "name", …} */
+/* the supported configurations: a stream of the root per vendor, named by the vendor's id in .4 (V8Container.parentVendors) */
 /* infoOnly: gigabytes as a rule, of no use in the tree: what it is goes to the notes, the file stays in the container */
 function unindexedVendorArchive(versions, stream) {
     if (!Array.isArray(versions) || versions[0] !== '1' || !/^\d+$/.test(versions[1]) ||
@@ -7147,42 +7846,42 @@ function unindexedVendorArchive(versions, stream) {
 }
 function parentConfiguration(rootId, head, load, files, notes, infoOnly, saveLarge, has, checkOmitted) {
     if (!head) return Promise.resolve();
-    var header = P.utf8(head.subarray(0, 4096));
-    if (/^\uFEFF?\{[46],\d+,0(?:,|\})/.test(header)) return Promise.resolve();
-    /* {6,\u2026} of 8.3, {4,\u2026} of a file of 8.2 (\u0423\u0422 10.3): the same cells */
-    /* the cells around the count are flags, 0 or 1 alike (ERP_DESIGNER, \u0423\u0422 11, \u0411\u041F: 1 with the vendor's .cf kept) */
-    var m = /^\uFEFF?\{[46],\d+,(\d+),([0-9a-f-]{36}),\d+,[0-9a-f-]{36},"((?:[^"]|"")*)","((?:[^"]|"")*)","((?:[^"]|"")*)"/.exec(header);
-    if (!m || m[1] !== '1') { notes.push('Родительские конфигурации: файлы .cf не выгружены, заголовок не распознан'); return Promise.resolve(); }
-    var unquoted = function (s) { return s.replace(/""/g, '"'); };
-    var name = unquoted(m[5]);
+    var VC = root.V8Container || (typeof require === 'function' ? require('./v8-container.js') : null);
+    /* {6,…} of 8.3, {4,…} of a file of 8.2 (УТ 10.3): the same cells; one .cf per vendor, a stream of the root named by its id */
+    var vendors = VC.parentVendors(head);
+    if (!vendors) { notes.push('Родительские конфигурации: файлы .cf не выгружены, заголовок не распознан'); return Promise.resolve(); }
     if (infoOnly) {
-        notes.push('Родительская конфигурация: ' + name + ', версия ' + unquoted(m[3]) + ', поставщик ' + unquoted(m[4]) + '. Файл .cf не выгружается.');
+        vendors.forEach(function (v) {
+            notes.push('Родительская конфигурация: ' + v.name + ', версия ' + v.version + ', поставщик ' + v.vendor + '. Файл .cf не выгружается.');
+        });
         return Promise.resolve();
     }
-    var VC = root.V8Container || (typeof require === 'function' ? require('./v8-container.js') : null);
-    var file;
-    try { file = 'Ext/ParentConfigurations/' + VC.extractionPlan([name + '.cf'])[0].file; }
+    var plan;
+    try { plan = VC.extractionPlan(vendors.map(function (v) { return v.name + '.cf'; })); }
     catch (e) { notes.push('Родительская конфигурация: ' + e.message); return Promise.resolve(); }
-    /* gigabytes: the caller streams the element to the file itself (node), else it is read whole */
-    var stream = rootId + '.' + m[2];
-    if (!has(stream)) {
-        return checkOmitted(stream).catch(function () { return false; }).then(function (omitted) {
-            if (!omitted) notes.push('Родительская конфигурация ' + name + '.cf не выгружена: отсутствует поток ' + stream);
-        });
+    return vendors.reduce(function (chain, v, k) {
+        return chain.then(function () { return vendorConfiguration(VC, rootId + '.' + v.id, v.name, 'Ext/ParentConfigurations/' + plan[k].file); });
+    }, Promise.resolve());
+    function vendorConfiguration(VC, stream, name, file) {
+        if (!has(stream)) {
+            return checkOmitted(stream).catch(function () { return false; }).then(function (omitted) {
+                if (!omitted) notes.push('Родительская конфигурация ' + name + '.cf не выгружена: отсутствует поток ' + stream);
+            });
+        }
+        if (saveLarge) return Promise.resolve().then(function () { return saveLarge(stream, file); }).catch(function (e) { notes.push('Родительская конфигурация ' + name + '.cf не выгружена: ' + e.message); });
+        /* a reader may refuse at once: an element above its limit */
+        return Promise.resolve().then(function () { return load(stream); }).then(function (b) {
+            if (!b || !b.length) throw new Error('Пустой поток ' + stream);
+            /* a file of 8.2 deflates the supplied configuration once more (УТ 10.3: inflated twice it is the export's .cf byte for byte) */
+            /* 8.3 and 8.5 too (UNF85.cf, конфигурация Б.cf of the platform): inflated until the container's signature ff ff ff 7f */
+            var save = function (bytes) {
+                VC.checkConfigurationContainer({ size: bytes.length, read: function (at, count) { return bytes.subarray(at, at + count); } });
+                files[file] = bytes;
+            };
+            if (VC.formatAt(b, 0)) return save(b);
+            return VC.inflate(b).then(save);
+        }).catch(function (e) { notes.push('Родительская конфигурация ' + name + '.cf не выгружена: ' + e.message); });
     }
-    if (saveLarge) return Promise.resolve().then(function () { return saveLarge(stream, file); }).catch(function (e) { notes.push('Родительская конфигурация ' + name + '.cf не выгружена: ' + e.message); });
-    /* a reader may refuse at once: an element above its limit */
-    return Promise.resolve().then(function () { return load(stream); }).then(function (b) {
-        if (!b || !b.length) throw new Error('Пустой поток ' + stream);
-        /* a file of 8.2 deflates the supplied configuration once more (УТ 10.3: inflated twice it is the export's .cf byte for byte) */
-        /* 8.3 and 8.5 too (UNF85.cf, конфигурация Б.cf of the platform): inflated until the container's signature ff ff ff 7f */
-        var save = function (bytes) {
-            VC.checkConfigurationContainer({ size: bytes.length, read: function (at, count) { return bytes.subarray(at, at + count); } });
-            files[file] = bytes;
-        };
-        if (VC.formatAt(b, 0)) return save(b);
-        return VC.inflate(b).then(save);
-    }).catch(function (e) { notes.push('Родительская конфигурация ' + name + '.cf не выгружена: ' + e.message); });
 }
 function rootExtFiles(ctx, id, rootId, tree, load, files, notes) {
     function guarded(where, fn) { return Promise.resolve().then(fn).catch(function (e) { notes.push(where + ': ' + e.message); }); }
@@ -7238,8 +7937,13 @@ api._.legacyCommandGroupRecord = legacyCommandGroupRecord;
 api._.BORDER_STYLES = BORDER_STYLES;
 api._.statePropertyNames = statePropertyNames;
 api._.adoptedTypeNeedsState = adoptedTypeNeedsState;
+api._.PREDEFINED_STATES = PREDEFINED_STATES;
 api._.memberTypeVisible = memberTypeVisible;
+api._.adoptedRules = adoptedRules;
+api._.adoptedPropertyIds = adoptedPropertyIds;
+api._.adoptedProperty = adoptedProperty;
 api._.extendedTypeProperty = extendedTypeProperty;
+api._.typeTagOf = typeTagOf;
 api._.formDescriptorRules = formDescriptorRules;
 api._.formRecordSetType = formRecordSetType;
 api._.queryTableFields = queryTableFields;

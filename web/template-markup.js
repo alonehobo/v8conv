@@ -35,8 +35,20 @@ function encodeAttr(s) {
     return encodeText(s).replace(/"/g, '&quot;');
 }
 
+/* A run of edits on one document (edit_template batch, apply_spec) works on one tree: between the edits the
+ * text is a token that parse turns into the tree; the text is written once, after the last of them. A failed
+ * edit fails the run, so a tree changed halfway is never written. */
+var held = null;
+function session(xml, run) {
+    if (held) throw new Error('TemplateMarkup.session does not nest.');
+    held = { token: '@held-template@', doc: parse(xml) };
+    try { run(held.token); var doc = held.doc; } finally { held = null; }
+    return toXml(doc, xml);
+}
+
 /* Element: { tag (qualified), name (local), attrs: [[k, v]], kids, text }. */
 function parse(xml, options) {
+    if (held && xml === held.token) return held.doc;
     xml = String(xml);
     options = options || {};
     var doc ={ tag: '#document', name: '#document', attrs: [], kids: [], text: '' };
@@ -134,6 +146,7 @@ function serialize(el, depth, eol) {
 
 /* Designer writes no newline after </document>; line endings follow the source. */
 function toXml(rootEl, source) {
+    if (held && rootEl === held.doc) return held.token;
     dropUnusedTailFormats(rootEl);
     var eol = /^[^\n]*\r\n/.test(source || '') ? '\r\n' : '\n';
     var outside = rootEl.outsideTrivia || [];
@@ -215,6 +228,33 @@ function insertAfterLast(doc, el, afterNames, beforeNames) {
 /* The row element for a 0-based index, splitting an <indexTo> range so the
  * edit touches one row only. Creates the row when it does not exist. */
 function rowFor(doc, index) {
+    /* A run of edits goes down the sheet: the row of the last edit, the one after it or the place after it,
+     * without a walk over all the rows. */
+    if (held && held.doc === doc) {
+        var at = held.row && doc.kids[held.rowAt] === held.row ? held.rowAt : -1, near = null;
+        if (at >= 0) {
+            var spot = rowSpan(doc.kids[at]), next = doc.kids[at + 1], after = next && next.name === 'rowsItem' ? rowSpan(next) : null;
+            if (spot.from === index && spot.to === index) near = doc.kids[at];
+            else if (after && after.from === index && after.to === index) { near = next; at++; }
+            else if (spot.to < index && !after) {
+                near = node('rowsItem', null, [node('index', index), node('row', null, [])]);
+                doc.kids.splice(++at, 0, near);
+                growHeight(doc, index + 1);
+            }
+        }
+        if (near) { held.row = near; held.rowAt = at; return kid(near, 'row') || addRow(near); }
+        var row = findRow(doc, index);
+        held.rowAt = doc.kids.findIndex(function (k) { return k.name === 'rowsItem' && k.kids.indexOf(row) >= 0; });
+        held.row = doc.kids[held.rowAt];
+        return row;
+    }
+    return findRow(doc, index);
+}
+function rowSpan(item) {
+    var from = intOf(kid(item, 'index'), -1), to = kid(item, 'indexTo');
+    return { from: from, to: to ? intOf(to, from) : from };
+}
+function findRow(doc, index) {
     var items = kids(doc, 'rowsItem');
     for (var i = 0; i < items.length; i++) {
         var item = items[i];
@@ -341,12 +381,21 @@ function formatWith(doc, index, changes) {
         }
         base.kids.splice(at, 0, el);
     });
-    var key = serialize(base, 0);
-    for (var j = 0; j < list.length; j++) {
-        if (serialize(list[j], 0) === key) return j + 1;
-    }
+    var key = serialize(base, 0), known = formatKeys(doc, list);
+    if (known[key]) return known[key];
     insertAfterLast(doc, base, ['format'], []);
+    known[key] = list.length + 1;
+    if (held && held.keys) held.keys.count = list.length + 1;
     return list.length + 1;
+}
+
+/* The 1-based index of each format by its text. A run of edits only adds formats, so its index is kept. */
+function formatKeys(doc, list) {
+    if (held && held.doc === doc && held.keys && held.keys.count === list.length) return held.keys.map;
+    var map = Object.create(null);
+    list.forEach(function (el, i) { var key = serialize(el, 0); if (!map[key]) map[key] = i + 1; });
+    if (held && held.doc === doc) held.keys = { map: map, count: list.length };
+    return map;
 }
 
 function formatWithFill(doc, index, fillType) {
@@ -740,7 +789,6 @@ function setParameter(xml, args) {
         throw new Error('Передайте одно из: name (параметр), template (шаблон с [Имя]) или text (обычный текст); detail можно задать вместе с ними или отдельно.');
     }
     if (name && !validName(name)) throw new Error('Имя параметра должно быть идентификатором 1С: «' + name + '».');
-    if (detail && !validName(detail)) throw new Error('Имя параметра расшифровки должно быть идентификатором 1С: «' + detail + '».');
 
     var row = rowFor(doc, r);
     var cells = rowCells(row);
@@ -783,7 +831,9 @@ function setParameter(xml, args) {
     return {
         xml: toXml(doc, xml),
         result: { row: r + 1, column: c + 1, fillType: fill || 'Text', parameter: name || undefined,
-            template: hasTemplate ? String(args.template) : undefined, detail: hasDetail ? detail || null : undefined, previous: previous }
+            template: hasTemplate ? String(args.template) : undefined, detail: hasDetail ? detail || null : undefined, previous: previous,
+            /* The platform keeps any text there and typical templates have expressions: allowed, but said. */
+            warning: detail && !validName(detail) ? 'Имя параметра расшифровки — не идентификатор 1С: «' + detail + '».' : undefined }
     };
 }
 
@@ -1327,8 +1377,8 @@ function pickEnum(value, allowed, label) {
 function colorValue(value, label) {
     var v = String(value).trim();
     if (/^#[0-9a-fA-F]{6}$/.test(v)) return v.toUpperCase();
-    if (/^(style|web|win):[A-Za-zА-Яа-яЁё0-9_]+$/.test(v)) return v;
-    throw new Error(label + ': цвет #RRGGBB или style:/web:/win:Имя.');
+    if (v === 'auto' || /^(style|web|win):[A-Za-zА-Яа-яЁё0-9_]+$/.test(v)) return v;
+    throw new Error(label + ': цвет #RRGGBB, style:/web:/win:Имя или auto.');
 }
 
 function attr(el, name) {
@@ -1366,6 +1416,13 @@ function inheritedFont(doc, row, col, cellFmt) {
 function fontIndex(doc, baseIndex, changes) {
     var fonts = kids(doc, 'font');
     var base = fonts[baseIndex];
+    /* ref: the font of a style item (style:Имя) or of the system (sys:DefaultGUIFont) with the overrides given. */
+    if (changes.ref != null) {
+        if (!/^(style|sys):[A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё]*$/.test(String(changes.ref))) throw new Error('font.ref: style:Имя элемента стиля или sys:DefaultGUIFont.');
+        base = node('font', null, []);
+        base.attrs.push(['ref', String(changes.ref)], ['kind', /^sys:/.test(changes.ref) ? 'WindowsFont' : 'StyleItem']);
+        return relativeFontIndex(doc, base, changes);
+    }
     /* A style or Windows font changes as its item plus overrides: the platform
      * drops every override of a StyleItem/WindowsFont without ref and shows the
      * default font (Microsoft Sans Serif 8). Without a ref the new font is absolute. */
@@ -1383,7 +1440,8 @@ function fontIndex(doc, baseIndex, changes) {
     };
     if (changes.face != null) props.faceName = String(changes.face);
     if (changes.size != null) {
-        if (!(Number(changes.size) > 0)) throw new Error('font.size должен быть положительным числом.');
+        /* Typical templates have fonts of height 0 (the platform takes its own size). */
+        if (!(Number(changes.size) >= 0)) throw new Error('font.size: число от 0.');
         props.height = String(Number(changes.size));
     }
     if (changes.scale != null) {
@@ -1428,6 +1486,7 @@ function relativeFontIndex(doc, base, changes) {
     }
     var el = node('font', null, []);
     el.keepOpen = false;
+    if (/^sys:/.test(props.ref || '')) el.attrs.push(['xmlns:sys', 'http://v8.1c.ru/8.1/data/ui/fonts/system']);
     order.forEach(function (k) { if (props[k] != null) el.attrs.push([k, props[k]]); });
     insertAfterLast(doc, el, ['font'], ['format', 'picture']);
     return fonts.length;
@@ -1438,7 +1497,7 @@ function lineIndex(doc, spec) {
     var style = typeof spec === 'string' ? spec : spec && spec.style;
     style = pickEnum(style || 'Solid', LINE_STYLES, 'Стиль линии');
     var width = spec && typeof spec === 'object' && spec.width != null ? Number(spec.width) : 1;
-    if (!(width >= 1 && width <= 20)) throw new Error('Толщина линии: от 1 до 20.');
+    if (!(width >= 0 && width <= 20)) throw new Error('Толщина линии: от 0 до 20.');
     var lines = kids(doc, 'line');
     for (var i = 0; i < lines.length; i++) {
         var st = kid(lines[i], 'style');
@@ -1487,9 +1546,8 @@ function setFormat(xml, args) {
         } else if (k === 'protection' || k === 'autoIndent') fixed[k] = v ? 'true' : null;
         else if (k === 'format') fixed[k] = String(v) || null;
         else if (k === 'mask' || k === 'editFormat') {
-            var s = String(v).trim();
-            if (!s) throw new Error(k + ': непустая строка.');
-            fixed[k] = s;
+            if (!String(v).trim()) throw new Error(k + ': непустая строка.');
+            fixed[k] = String(v);
         } else if (k === 'widthWeightFactor') {
             var factor = Number(v);
             if (!(factor > 0)) throw new Error('width_weight_factor должен быть положительным числом.');
@@ -1523,9 +1581,9 @@ function setFormat(xml, args) {
                     var sides = k === 'border' ? ['leftBorder', 'topBorder', 'rightBorder', 'bottomBorder'] : [k];
                     if (k === 'border') changes.border = null;
                     sides.forEach(function (side) { changes[side] = v == null ? null : lineIndex(doc, v); });
-                } else if (k === 'format') {
-                    changes.format = v == null ? null
-                        : node('format', null, [node('v8:item', null, [node('v8:lang', lang), node('v8:content', v)])]);
+                } else if (k === 'format' || k === 'mask' || k === 'editFormat') {
+                    changes[k] = v == null ? null
+                        : node(k, null, [node('v8:item', null, [node('v8:lang', lang), node('v8:content', v)])]);
                 } else {
                     changes[k] = v;
                 }
@@ -1619,15 +1677,17 @@ function setPrintSettings(xml, args) {
         if (old) removeKid(doc, old);
         var a = args.printArea;
         if (a) {
-            var br = requirePosition(a.beginRow, 'print_area.begin_row') - 1;
-            var er = requirePosition(a.endRow != null ? a.endRow : a.beginRow, 'print_area.end_row') - 1;
             var hasCols = a.beginColumn != null || a.endColumn != null;
+            /* Columns alone: whole columns. */
+            var hasRows = a.beginRow != null || a.endRow != null || !hasCols;
+            var br = hasRows ? requirePosition(a.beginRow != null ? a.beginRow : a.endRow, 'print_area.begin_row') - 1 : -1;
+            var er = hasRows ? requirePosition(a.endRow != null ? a.endRow : a.beginRow, 'print_area.end_row') - 1 : -1;
             var bc = hasCols ? requirePosition(a.beginColumn != null ? a.beginColumn : a.endColumn, 'print_area.begin_column') - 1 : -1;
             var ec = hasCols ? requirePosition(a.endColumn != null ? a.endColumn : a.beginColumn, 'print_area.end_column') - 1 : -1;
             if (er < br || ec < bc) throw new Error('print_area: конец раньше начала.');
-            placeInTail(doc, node('printArea', null, [node('type', hasCols ? 'Rectangle' : 'Rows'), node('beginRow', br),
+            placeInTail(doc, node('printArea', null, [node('type', hasCols ? hasRows ? 'Rectangle' : 'Columns' : 'Rows'), node('beginRow', br),
                 node('endRow', er), node('beginColumn', bc), node('endColumn', ec)]));
-            area = { beginRow: br + 1, endRow: er + 1 };
+            area = hasRows ? { beginRow: br + 1, endRow: er + 1 } : {};
             if (hasCols) { area.beginColumn = bc + 1; area.endColumn = ec + 1; }
         }
     }
@@ -1795,6 +1855,7 @@ root.TemplateMarkup = {
     setSize: setSize,
     /* The element tree a template parses into, for readers of the whole sheet. */
     parse: parse,
+    session: session,
     _test: { parse: parse, toXml: toXml }
 };
 

@@ -77,9 +77,10 @@ function parseXmlDom(xml) {
     for (;;) {
       if (xml.startsWith('</', pos)) {
         pos += 2;
-        parseName();
+        const closed = parseName();
         skipWhitespace();
-        if (xml[pos] === '>') pos += 1;
+        if (closed !== tagName || xml[pos] !== '>') throw new Error(`Malformed XML near offset ${pos}: <${tagName}> is closed by </${closed}>`);
+        pos += 1;
         break;
       }
       if (xml[pos] === '<') {
@@ -90,7 +91,7 @@ function parseXmlDom(xml) {
         value.ownText += xml.slice(pos, end < 0 ? xml.length : end);
         pos = end < 0 ? xml.length : end;
       }
-      if (pos >= xml.length) break;
+      if (pos >= xml.length) throw new Error(`Malformed XML: <${tagName}> is not closed`);
     }
     return value;
   }

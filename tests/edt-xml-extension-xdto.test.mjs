@@ -236,8 +236,8 @@ test('an extension project goes back to XML Designer 8.3.27 loads: schedule date
     const mixed = catalog.match(/<name>КомуВыдана<\/name>[\s\S]*?<\/typeExtension>/)[0];
     assert.deepEqual([...mixed.matchAll(/<state>(\w+)<\/state>\s*<type>([^<]+)<\/type>/g)].map((m) => `${m[1]} ${m[2]}`),
       ['Checked CatalogRef.Справочник', 'Extended Boolean']);
-    // an empty date is no attribute of EDT's schedule
-    assert.doesNotMatch(fs.readFileSync(path.join(src, 'ScheduledJobs', 'Р_Задание', 'Schedule.schedule'), 'utf8'), /Date=/);
+    // EDT's import keeps the empty dates of a schedule (1446 of 1450 jobs of the imported configurations)
+    assert.match(fs.readFileSync(path.join(src, 'ScheduledJobs', 'Р_Задание', 'Schedule.schedule'), 'utf8'), /beginDate="0001-01-01" endDate="0001-01-01"/);
 
     // What EDT 2025.2 writes itself: the schedule of the issue, a module typed with LF (and a lone CR),
     // the base form's command set of a table whose attribute the extension does not borrow.

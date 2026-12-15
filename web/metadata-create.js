@@ -218,6 +218,7 @@ var GENERATED = {
     DimensionTable: ['Manager', 'Object', 'Ref', 'List'].map(function (category) {
         return ['ExternalDataSourceCubeDimensionTable' + category, category];
     }),
+    Recalculation: [['RecalculationRecord', 'Record'], ['RecalculationManager', 'Manager'], ['RecalculationRecordSet', 'RecordSet']],
     DocumentJournal: [['DocumentJournalSelection', 'Selection'], ['DocumentJournalList', 'List'], ['DocumentJournalManager', 'Manager']],
     Report: [['ReportObject', 'Object'], ['ReportManager', 'Manager']],
     DataProcessor: [['DataProcessorObject', 'Object'], ['DataProcessorManager', 'Manager']],
@@ -307,6 +308,8 @@ function standardAttribute(w, i, name, fillChecking, fillFromFillingValue) {
 
 function standardAttributes(w, i, kind) {
     var list = STANDARD_ATTRIBUTES[kind];
+    /* Format 2.20 (8.3.27): an exchange plan has the date of the exchange, the first in the list. */
+    if (kind === 'ExchangePlan' && w.ctx.v220) list = ['ExchangeDate'].concat(list);
     if (!list) return;
     var profile = STANDARD_PROFILE[kind] || {};
     w.x(i + '<StandardAttributes>');
@@ -699,6 +702,7 @@ var PROPERTIES = {
             ['DefaultRecordForm', null], ['DefaultListForm', null], ['RecordPresentation', null], ['ExtendedRecordPresentation', null],
             ['ListPresentation', null], ['ExtendedListPresentation', null], ['Explanation', null], ['IncludeHelpInContents', 'false']]);
     },
+    Recalculation: function (w, i) { seq(w, i, [['DataLockControlMode', 'Managed']]); },
     DimensionTable: function (w, i, name) {
         seq(w, i, [['NameInDataSource', name], ['PresentationField', null], ['HierarchyNameInDataSource', null],
             ['LevelNumber', '0'], ['Hierarchical', 'false']]);
@@ -769,7 +773,7 @@ function descriptor(kind, name, synonym, version, owner) {
         return { error: kind + ' требует формат ' + MIN_FORMAT[kind] + ' (платформа ' + (kind === 'Queue' ? '8.5.4' : '8.5.1') + ').' };
     if (!PROPERTIES[kind]) return { error: 'Вид объекта не поддерживается: ' + kind };
     var ctx = { kind: kind, name: name, synonym: synonym, version: version,
-        v218: formatRank(version) >= 218, v221: formatRank(version) >= 221, v222: formatRank(version) >= 222 };
+        v218: formatRank(version) >= 218, v220: formatRank(version) >= 220, v221: formatRank(version) >= 221, v222: formatRank(version) >= 222 };
     var w = Writer(ctx);
     var ns = ctx.v221 ? XMLNS.replace(' xmlns:style=', PAL) : XMLNS;
     w.x('<?xml version="1.0" encoding="UTF-8"?>');
@@ -789,7 +793,7 @@ function descriptor(kind, name, synonym, version, owner) {
 }
 
 var HAS_CHILDREN = {
-    Table: 1, Cube: 1, DimensionTable: 1,
+    Table: 1, Cube: 1, DimensionTable: 1, Recalculation: 1,
     IntegrationService: 1, Queue: 1,
     Catalog: 1, Document: 1, Report: 1, DataProcessor: 1, ExchangePlan: 1, ChartOfCharacteristicTypes: 1,
     ChartOfAccounts: 1, ChartOfCalculationTypes: 1, BusinessProcess: 1, Task: 1, Enum: 1, InformationRegister: 1,
@@ -830,7 +834,7 @@ function register(text, kind, name, members) {
     var entry = '<' + kind + '>' + esc(name) + '</' + kind + '>';
     var low = name.toLowerCase();
     var dup = core.kidsOf(list, kind).some(function (c) { return decode(text.slice(c.openEnd, c.closeStart)).trim().toLowerCase() === low; });
-    if (dup) return { error: 'Объект «' + name + '» уже есть: ' + (KINDS[kind] ? KINDS[kind][0] : kind) };
+    if (dup) return { error: 'Объект «' + name + '» уже есть: ' + (KINDS[kind] ? KINDS[kind][0] : kind === 'Recalculation' ? 'Перерасчет' : kind) };
     if (list.empty) {
         var outer = core.lineIndent(text, list.start).indent;
         var step = outer.indexOf('\t') >= 0 || !outer ? '\t' : '    ';
@@ -844,7 +848,8 @@ function register(text, kind, name, members) {
         var last = same[same.length - 1];
         return { text: text.slice(0, last.end) + eol + indentOf(last) + entry + text.slice(last.end) };
     }
-    var order = members ? (kind === 'DimensionTable' ? ['DimensionTable', 'Dimension', 'Resource', 'Form', 'Command', 'Template']
+    var order = members ? (kind === 'Recalculation' ? ['Attribute', 'Dimension', 'Resource', 'Recalculation', 'Form', 'Template', 'Command']
+        : kind === 'DimensionTable' ? ['DimensionTable', 'Dimension', 'Resource', 'Form', 'Command', 'Template']
         : ['Table', 'Cube', 'Function']) : CHILD_OBJECT_TYPES;
     var own = order.indexOf(kind);
     var anchor = null;
@@ -906,6 +911,37 @@ function createExternalChild(options) {
         { op: 'write', path: parent, base: source, content: registered.text }], open: file, id: kind + '.' + name };
 }
 
+/* A recalculation of a calculation register: { descriptorPath, descriptorXml (the register), name, synonym?, sep,
+ * dimensions? (names of the register's; omitted — all of them) } → plan { files, open, id }. Each dimension of it
+ * stands for the register's one, which is also its leading data, as the Designer proposes. */
+function createRecalculation(options) {
+    var core = C(), source = String(options.descriptorXml || ''), doc = core.documentOf(source), X = root.MetadataExtension;
+    if (doc.error) return doc;
+    if (doc.kind !== 'CalculationRegister') return { error: 'Перерасчет добавляется к регистру расчета' };
+    var refused = X && X.objectBelonging(source) === 'Adopted' && X.ownMemberRefused(doc.kind, 'Recalculation');
+    if (refused) return { error: 'Перерасчет: ' + refused };
+    var name = String(options.name || '').trim(), parent = String(options.descriptorPath || '');
+    if (!IDENT.test(name)) return { error: 'Имя должно быть идентификатором' };
+    if (!/\.xml$/i.test(parent)) return { error: 'Укажите путь к XML регистра' };
+    var own = core.kidsOf(doc.list, 'Dimension').map(function (d) { return core.nameOf(source, d); });
+    var picked = options.dimensions || own;
+    var unknown = picked.filter(function (d) { return own.indexOf(d) < 0; });
+    if (unknown.length) return { error: 'У регистра ' + doc.name + ' нет измерений: ' + unknown.join(', ') };
+    if (!doc.list) return { error: 'У регистра нет ChildObjects' };
+    var listed = register(source, 'Recalculation', name, doc.list);
+    if (listed.error) return listed;
+    var made = descriptor('Recalculation', name, options.synonym == null ? splitCamelCase(name) : options.synonym, doc.version, doc.name);
+    if (made.error) return made;
+    for (var i = 0; i < picked.length; i++) {
+        var edit = root.MetadataEdit.addMember(made.text, { tag: 'Dimension', name: picked[i] });
+        if (edit.error) return edit;
+        made.text = core.applyEdit(made.text, edit);
+    }
+    var sep = options.sep || '\\', file = parent.slice(0, -4) + sep + 'Recalculations' + sep + name + '.xml';
+    return { files: [{ op: 'create', path: file, content: made.text }, { op: 'write', path: parent, base: source, content: listed.text }],
+        open: file, id: 'Recalculation.' + name };
+}
+
 /* Names of a kind already in Configuration.xml. */
 function existingNames(text, kind) {
     var found = configChildObjects(text);
@@ -928,6 +964,8 @@ function createObject(options) {
     if (!name) return { error: 'Не задано имя объекта' };
     if (!IDENT.test(name)) return { error: 'Имя «' + name + '» не идентификатор: буквы, цифры и _, первой не цифра' };
     if (!conf) return { error: 'Нет текста Configuration.xml' };
+    var X = root.MetadataExtension;
+    if (X && X.ownObjectRefused && X.isExtension(conf) && X.ownObjectRefused(kind)) return { error: X.ownObjectRefused(kind) };
     var low = name.toLowerCase();
     var known = (options.objects && options.objects[kind]) || [];
     if (known.some(function (n) { return String(n).toLowerCase() === low; }))
@@ -1185,6 +1223,7 @@ root.MetadataCreate = {
     createExternal: createExternal,
     createObject: createObject,
     createExternalChild: createExternalChild,
+    createRecalculation: createRecalculation,
     descriptor: function (kind, name, options) {
         options = options || {};
         var made = descriptor(kind, name, options.synonym !== undefined ? options.synonym : splitCamelCase(name),

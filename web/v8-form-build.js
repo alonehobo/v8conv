@@ -46,7 +46,7 @@ function absentDefaults(c, tag, el) {
     var rules = rulesOf(tag);
     Object.keys(rules).forEach(function (name) {
         var r = rules[name];
-        if (!r || !r.multi || !r.skip || !r.skip.length || r.v85 || kid(el, name)) return;
+        if (!r || !r.multi || !r.skip || !r.skip.length || r.v85 || kid(el, name) && !leftOut(tag, name, text(el, name))) return;
         /* a cell of a block the record does not have (a field's multiple values {0}): setting it would leave holes, a broken stream (ДО) */
         if (r.multi.some(function (p) { return getAt(c, p) === undefined; })) return;
         var key = r.multi.map(function (p) { return ser(getAt(c, p)); }).join('|');
@@ -262,13 +262,60 @@ function eventsBlock(el, ctx, owner, tag) {
     }
     return out.concat(['1', '0'], tail);
 }
-/* a button the export leaves without its type: on the form a usual button, in a command bar or a menu the bar's button
- * (ibcmd 8.3.24 reads a form written by hand so) */
-var BAR_TAGS = { AutoCommandBar: 1, CommandBar: 1, ContextMenu: 1, Popup: 1, ButtonGroup: 1, SearchStringAddition: 1, ViewStatusAddition: 1, SearchControlAddition: 1 };
-function implicitButtonTypes(el, inBar) {
-    (el.kids || []).forEach(function (k) {
-        if (k.tag === 'Button' && !kid(k, 'Type') && !inBar) k.kids.unshift({ name: 'Type', tag: 'Type', attrs: {}, kids: [], text: 'UsualButton' });
-        implicitButtonTypes(k, inBar || !!BAR_TAGS[k.tag]);
+/* What the platform completes when it reads a form written by hand (ibcmd 8.3.25, 8.3.27 and 8.5.1, every item kind): a button
+ * without its type is a usual one wherever it stands; an item gets the menus, tooltips and additions it has no element for,
+ * named after the item and numbered on from the form's last id; an addition of a table serves that table. */
+var COMPANION_SUFFIX = { ContextMenu: ROW_ACTION_MENU_SUFFIX, AutoCommandBar: 'КоманднаяПанель', ExtendedTooltip: ROW_ACTION_TOOLTIP_SUFFIX,
+    SearchStringAddition: 'СтрокаПоиска', ViewStatusAddition: 'СостояниеПросмотра', SearchControlAddition: 'УправлениеПоиском' };
+var ADDITION_SOURCE = { SearchStringAddition: 'SearchStringRepresentation', ViewStatusAddition: 'ViewStatusRepresentation', SearchControlAddition: 'SearchControl' };
+var TOOLTIP_ONLY = { Button: 1, ButtonGroup: 1, ColumnGroup: 1, CommandBar: 1, Page: 1, Pages: 1, Popup: 1, UsualGroup: 1 };
+function companionsOf(tag) {
+    if (TOOLTIP_ONLY[tag]) return ['ExtendedTooltip'];
+    if (tag === 'Table') return ['ContextMenu', 'AutoCommandBar', 'ExtendedTooltip'].concat(ADDITION_TAGS);
+    if (tag === 'PDFDocumentField') return ['ContextMenu', 'ExtendedTooltip', 'ViewStatusAddition'];
+    return /(?:Field|Decoration)$/.test(tag) || ADDITION_TAGS.indexOf(tag) >= 0 ? ['ContextMenu', 'ExtendedTooltip'] : [];
+}
+function completeItems(form, keepLostSources) {
+    var last = 0;
+    function element(tag, attrs, kids, value) { return { name: tag, tag: tag, attrs: attrs || {}, kids: kids || [], text: value || '' }; }
+    function isItem(el) { return el.attrs.name !== undefined && /^-?\d+$/.test(el.attrs.id || ''); }
+    function items(el, visit) {
+        el.kids.forEach(function (k) {
+            if (k.tag === 'Attributes' || k.tag === 'Commands' || k.tag === 'Parameters' || k.tag === 'CommandInterface' || k.tag === 'BaseForm') return;
+            if (isItem(k)) visit(k);
+            if (k.tag === 'ChildItems' || isItem(k)) items(k, visit);
+        });
+    }
+    items(form, function (k) { last = Math.max(last, +k.attrs.id); });
+    function complete(el) {
+        var own = companionsOf(el.tag);
+        el.kids.forEach(function (p) {
+            var older = OLDER_VALUES[el.tag] && OLDER_VALUES[el.tag][p.tag], v = text(p);
+            if (older && !p.kids.length && older[v]) p.text = older[v];
+        });
+        if (el.tag === 'Button' && !kid(el, 'Type')) el.kids.unshift(element('Type', {}, [], 'UsualButton'));
+        own.forEach(function (t) {
+            var companion = kid(el, t);
+            if (!companion) {
+                companion = element(t, { name: el.attrs.name + COMPANION_SUFFIX[t], id: String(++last) });
+                var at = el.kids.findIndex(function (k) { return k.tag === 'ChildItems' || k.tag === 'Events'; });
+                el.kids.splice(at < 0 ? el.kids.length : at, 0, companion);
+            }
+            /* a whole addition without a source is the platform's own export of one it has lost (Бух3: ОсновныеСредства.ФормаСписка);
+             * its import gives the source back, a rebuild of the same binary keeps the loss */
+            if (ADDITION_SOURCE[t] && !kid(companion, 'AdditionSource') && !(keepLostSources && companionsOf(t).every(function (c) { return kid(companion, c); }))) {
+                companion.kids.unshift(element('AdditionSource', {}, [element('Item', {}, [], el.attrs.name), element('Type', {}, [], ADDITION_SOURCE[t])]));
+            }
+            complete(companion);
+        });
+        el.kids.forEach(function (k) {
+            if (k.tag === 'ChildItems') k.kids.filter(isItem).forEach(complete);
+            else if (isItem(k) && own.indexOf(k.tag) < 0) complete(k);
+        });
+    }
+    form.kids.forEach(function (k) {
+        if (k.tag === 'ChildItems') k.kids.filter(isItem).forEach(complete);
+        else if (k.tag === 'AutoCommandBar' && isItem(k)) complete(k);
     });
 }
 /* an adopted form's events (the reverse of the export's borrowedEvents): {n, (event, "before or instead")×n, 1, 0,
@@ -321,8 +368,48 @@ function rulesOf(tag) {
     if (t.OVERRIDE_RULES && t.OVERRIDE_RULES[tag] && r._version) r = Object.assign({}, r, t.OVERRIDE_RULES[tag]);
     return (MERGED[tag] = r);
 }
+function refuseProperty(tag, p, el, ctx) {
+    if (ctx.opts.onQueryWarning && foreignProperty(tag, p)) ctx.opts.onQueryWarning(tag + ' ' + el.attrs.name + ': свойства ' + p.tag + ' у этого вида элемента нет, платформа его пропускает');
+    else ctx.note(tag + '.' + p.tag + ' не переводится');
+}
 /* a property by its rule: the cell whose value the export writes as this text */
 function applyRule(c, tag, name, el, ctx, onRaw85) {
+    return setByRule(c, tag, name, el, ctx, onRaw85) || explicitDefault(tag, name, el);
+}
+/* Values the platform reads and exports under another name, or leaves out (null): the older names of an enumeration and the
+ * defaults the property model gives otherwise (ibcmd 8.3.27 and 8.5.1, tools/v8-form-xdto-oracle.mjs). */
+var OLDER_ALIGN = { TitlesLeftDataLeft: 'ItemsLeftTitlesLeft', TitlesLeftDataRight: 'ItemsRightTitlesLeft', TitlesRightDataLeft: 'ItemsLeftTitlesRight',
+    TitlesRightDataRight: 'ItemsRightTitlesRight' };
+var OLDER_VALUES = {
+    '*': { EditMode: { Enter: null } },
+    InputField: { QuickChoice: { auto: null }, AutoChoiceIncomplete: { auto: null }, ChoiceFoldersAndItems: { Auto: null }, MultipleValuePictureShape: { Square: 'Rect' } },
+    SpreadSheetDocumentField: { ShowCellNames: { 'false': null }, ShowRowAndColumnNames: { 'false': null } },
+    Button: { HorizontalStretch: { 'false': null }, VerticalStretch: { 'false': null } },
+    UsualGroup: { ChildrenAlign: OLDER_ALIGN, Representation: { GroupBox: 'StrongSeparation', Margin: 'NormalSeparation', Line: 'WeakSeparation' } },
+    Page: { ChildrenAlign: OLDER_ALIGN, ScrollOnCompress: { 'false': null } },
+    Pages: { PagesRepresentation: { Auto: null } },
+    ColumnGroup: { ShowTitle: { 'true': null } },
+    Table: { AutoMaxRowsCount: { 'true': null } }
+};
+function leftOut(tag, name, value) {
+    var older = OLDER_VALUES[tag] && OLDER_VALUES[tag][name] || OLDER_VALUES['*'][name];
+    return !!older && Object.hasOwn(older, value) && older[value] === null;
+}
+/* A property the item's kind does not have (<Width> of a CheckBoxField): the platform reads the form and drops it. The
+ * property model names every scalar property of the platform's schema (8.3.27, 8.5.1, 8.5.4). */
+function foreignProperty(tag, el) {
+    var props = T().PROPS, kind = props && props.kinds[tag];
+    return !!kind && !el.kids.length && !Object.keys(el.attrs).length && !Object.hasOwn(kind.props, el.tag) && el.tag !== 'DataPath' && !rulesOf(tag)[el.tag];
+}
+/* The default written out (<Group>Vertical</Group> of a page): the platform reads it as the property left out and does
+ * not export it (ibcmd 8.3.27, every property of every item kind: tools/v8-form-xdto-oracle.mjs). */
+function explicitDefault(tag, name, el) {
+    var props = T().PROPS, kind = props && props.kinds[tag], definition = kind && kind.props[name];
+    var v = text(el);
+    return !el.kids.length && (!!definition && definition.default !== undefined && String(definition.default) === v ||
+        leftOut(tag, name, v));
+}
+function setByRule(c, tag, name, el, ctx, onRaw85) {
     if (ctx.opts.format === '85' && name === 'Group' && T().V85_UNSET[tag + '.Group'] && text(el) === 'AutoScreenTypeSensitive') return true;
     /* the form's settings storage: cell 8, the storage's id (a uuid as it stands when the file does not hold it) */
     if (tag === 'Form' && name === 'SettingsStorage') {
@@ -332,7 +419,9 @@ function applyRule(c, tag, name, el, ctx, onRaw85) {
         return true;
     }
     var r = rulesOf(tag)[name];
-    if (ctx.opts.format === '85' && tag === 'UsualGroup' && name === 'Behavior' && text(el) === 'Auto') return setAt(c, r.at, r.base);
+    /* a value of 8.5: 8.3 reads the form without it, and a record which holds it cannot be exported */
+    if (ctx.opts.format !== '85' && tag === 'Table' && name === 'RowSelectionMode' && text(el) === 'Cell') return true;
+    if (tag === 'UsualGroup' && name === 'Behavior' && text(el) === 'Auto') return setAt(c, r.at, r.base);
     /* a record of an older version keeps the property where the export reads it from that version (ChartField 37: Width, stretch; Designer's own build) */
     if (!r && ctx.opts.format !== '85' && T().VERSION_RULES) r = (T().VERSION_RULES[tag + ' ' + c[0]] || {})[name];
     if (!r) return false;
@@ -703,7 +792,8 @@ function standardPictureRef(name) {
 }
 function pictureCell(el, dir, ctx, owner) {
     var ref = text(el, 'Ref'), abs = text(el, 'Abs'), px = kid(el, 'TransparentPixel'), m;
-    var lt = text(el, 'LoadTransparent') === 'true' ? '1' : '0';
+    /* transparent unless it is said not to be */
+    var lt = text(el, 'LoadTransparent') === 'false' ? '0' : '1';
     var x = px ? px.attrs.x : '-1', y = px ? px.attrs.y : '-1';
     if (ref) {
         var r = null;
@@ -1048,7 +1138,9 @@ function dataPathCell(path, ctx, owner) {
             continue;
         }
         /* a standard attribute of the configuration's object ({-k}: a register's Period, Recorder…), by the configuration's build */
-        var sc = i === typeAt && ctx.opts.standardCode && ctx.opts.standardCode(parts[i], rootType);
+        var sc = i === typeAt && ctx.opts.standardCode && (ctx.opts.standardCode(parts[i], rootType) ||
+            /* by its Russian name (Объект.Наименование): the platform reads it and exports Объект.Description */
+            Object.hasOwn(T().STD_FIELD_NAMES, parts[i]) && ctx.opts.standardCode(T().STD_FIELD_NAMES[parts[i]], rootType));
         if (sc) { out.push([sc]); continue; }
         /* standard members: the row number, the row count, the total of a column */
         if (parts[i] === 'LineNumber') { out.push(['-2']); continue; }
@@ -1290,7 +1382,7 @@ function buildCompanion(el, tag, ctx) {
         if (p.tag === 'Title' && ADDITION_TAGS.indexOf(tag) >= 0) { c[7] = localBlock(p); return; }
         if (p.tag === 'Border' && T().BORDER_PATHS[tag]) { borderProp(c, tag, p, ctx); return; }
         if (colorProp(c, tag, p.tag, p, ctx)) return;
-        if (!applyRule(c, tag, p.tag, p, ctx)) ctx.note(tag + '.' + p.tag + ' не переводится');
+        if (!applyRule(c, tag, p.tag, p, ctx)) refuseProperty(tag, p, el, ctx);
     });
     /* an addition without a source keeps {-1, -1} in the source cell (Бух3: ОсновныеСредства.ФормаСписка) */
     if (addition && !el.kids.some(function (p) { return p.tag === 'AdditionSource'; })) {
@@ -1540,7 +1632,7 @@ function buildItem(el, ctx) {
         if (ctx.opts.format === '85' && tag === 'ColumnGroup' && t === 'ShowTitle' && getAt(c, [20, 0]) === '5') return;
         if (ctx.opts.format === '85' && tag === 'Button' && (t === 'ButtonImportance' || t === 'ShowAsCard')) return;
         if (ctx.opts.format === '85' && /BWA$/.test(t) && BWA_CELL[t.slice(0, -3)] !== undefined) return;
-        if (!applyRule(c, tag, t, p, ctx)) ctx.note(tag + '.' + t + ' не переводится');
+        if (!applyRule(c, tag, t, p, ctx)) refuseProperty(tag, p, el, ctx);
     });
     absentDefaults(c, tag, el);
     var raws = ctx.raw85;
@@ -1569,7 +1661,7 @@ function buildItem(el, ctx) {
         if (gk !== undefined) { gb[22] = gb[36] === '5' ? '1' : gk; gb[1] = gb[27] === '0' ? '0' : '1'; }
         gb[29] = text(el, 'ShowAsCard') === 'true' ? '1' : '0';
         // Before 8.3.20 a new group defaults to Usual, while an exported group can omit Auto.
-        if (ctx.opts.format === '85' && ctx.opts.compat > 0 && ctx.opts.compat < 80320 && !kid(el, 'Behavior')) {
+        if (ctx.opts.compat > 0 && ctx.opts.compat < 80320 && !kid(el, 'Behavior')) {
             gb[28] = ctx.opts.preserveOmittedGroupBehavior && !ctx.opts.borrowed &&
                 Number.isFinite(ctx.sourceSchemaMinor) && ctx.sourceSchemaMinor >= 21 ? '3' : '0';
         }
@@ -1863,6 +1955,11 @@ function commandInterfaceSection(section, ctx) {
 var TYPE_DESCRIPTION = 'f5c65050-3bbb-11d5-b988-0050bae0a95d';
 var SPREADSHEET_DOCUMENT = 'e603103e-a318-4edc-a014-b1c6cf94d49f';
 var SPREADSHEET_NS = 'http://v8.1c.ru/8.2/data/spreadsheet';
+/* an attribute, a column or a parameter without <Type> is a string of any length; an empty <Type/> is a value of any type */
+function ownTypePattern(el, ctx, owner) {
+    var type = kid(el, 'Type');
+    return type ? typePattern(type, ctx, owner) : [S('Pattern'), [S('S')]];
+}
 function typePattern(el, ctx, owner) {
     if (!el) return [S('Pattern')];
     return ctx.opts.pattern(el, function (m) { ctx.note(owner + ': ' + m); });
@@ -1875,7 +1972,7 @@ function buildAttribute(el, ctx) {
     r[1] = [el.attrs.id];
     r[3] = S(name);
     r[4] = kid(el, 'Title') ? localBlock(kid(el, 'Title')) : ['1', '0'];
-    r[5] = typePattern(kid(el, 'Type'), ctx, 'Реквизит ' + name);
+    r[5] = ownTypePattern(el, ctx, 'Реквизит ' + name);
     ['View', 'Edit'].forEach(function (tag, i) {
         var roleSwitch = kid(el, tag);
         if (!roleSwitch) return;
@@ -1909,7 +2006,7 @@ function buildAttribute(el, ctx) {
         var x = cs.c;
         x[1] = col.attrs.id; x[3] = S(col.attrs.name);
         x[4] = kid(col, 'Title') ? localBlock(kid(col, 'Title')) : ['1', '0'];
-        x[5] = typePattern(kid(col, 'Type'), ctx, 'Колонка ' + name + '.' + col.attrs.name);
+        x[5] = ownTypePattern(col, ctx, 'Колонка ' + name + '.' + col.attrs.name);
         x[9] = text(col, 'FillCheck') === 'ShowError' ? '1' : '0';
         /* viewing and editing by roles in cells 6 and 7, as an attribute's (the export's rolesXml of a column) */
         ['View', 'Edit'].forEach(function (tag, i) {
@@ -2285,7 +2382,8 @@ function expandEmptyDataParameters(part, settings) {
     return entries.length ? Object.assign({}, part, { kids: entries }) : part;
 }
 function dynamicListSettings(attr, settings, fields, ctx) {
-    var manual = text(settings, 'ManualQuery'), dynamic = text(settings, 'DynamicDataRead');
+    // Left out, they are the platform's defaults: a list on a table read dynamically (ibcmd 8.3.27 and 8.5.1).
+    var manual = text(settings, 'ManualQuery') || 'false', dynamic = text(settings, 'DynamicDataRead') || 'true';
     var main = text(settings, 'MainTable'), category = main ? '1' : '0', table = NIL;
     var owner = 'Реквизит ' + attr.attrs.name;
     if (main) {
@@ -2392,6 +2490,8 @@ function dynamicListSettings(attr, settings, fields, ctx) {
             'AutoSaveUserSettings', 'GetInvisibleFieldPresentations', 'ListSettings', 'Field', 'CalculatedField', 'Parameter', 'KeyType', 'KeyField'].indexOf(el.tag) < 0) ctx.note(owner + '.Settings.' + el.tag + ' не переводится');
     });
     var listSettings = kid(settings, 'ListSettings');
+    // Every export names ManualQuery; settings written by hand without either part are empty ones for the platform.
+    if (!listSettings && !kid(settings, 'ManualQuery')) listSettings = { name: 'ListSettings', tag: 'ListSettings', attrs: {}, text: '', kids: [] };
     var listScope = Object.assign({}, ctx.attributeScope, attr.attrs, settings.attrs, listSettings && listSettings.attrs);
     var emptyPart = { kids: [], attrs: {} }, partValues = {};
     LIST_SETTINGS_PARTS.forEach(function (part) {
@@ -2612,9 +2712,32 @@ function emptyFormSettings(format, outputParameters) {
         (outputParameters ? root + '\r\n\t<outputParameters/>\r\n</Settings>' : root.replace(/>$/, '/>'));
     return { b64: b64(typeof TextEncoder === 'function' ? new TextEncoder().encode(xml) : Buffer.from(xml, 'utf8')) };
 }
+/* the elements of a source as the export lays them out: one to a line, a tab for a level; the text of a value is kept */
+function exportLines(source, depth) {
+    var tokens = source.replace(/<!--[\s\S]*?-->/g, '').match(/<[^>]*>|[^<]+/g) || [], out = [];
+    for (var i = 0; i < tokens.length; i++) {
+        var token = tokens[i], next = tokens[i + 1] || '', after = tokens[i + 2] || '';
+        if (token.charAt(0) !== '<') continue;
+        if (token.charAt(1) === '/') { out.push('\t'.repeat(--depth) + token); continue; }
+        var line = '\t'.repeat(depth);
+        if (/\/>$/.test(token)) out.push(line + token);
+        else if (next.slice(0, 2) === '</') { out.push(line + token.replace(/\s*>$/, '/>')); i++; }
+        else if (next.charAt(0) !== '<' && after.slice(0, 2) === '</') { out.push(line + token + next + after); i += 2; }
+        else { out.push(line + token); depth++; }
+    }
+    return out.join('\r\n');
+}
 function formAppearance(xml, ctx) {
     /* a base form (BaseForm of an adopted one) is cut out of its form one level deeper (РасширениеКонфигурации: 16 base forms lost it) */
     var m = /\n(\t\t\t?)<ConditionalAppearance>\r?\n([\s\S]*?)\r?\n\1<\/ConditionalAppearance>/.exec(xml), deeper = m ? m[1].slice(2) : '';
+    /* a source laid out otherwise than the export (in one line, with spaces) says the same: its lines are made anew */
+    if (xml.indexOf('<ConditionalAppearance') >= 0 && (!m || m[2].split(/\r?\n/).some(function (l, i) { return />[ \t]*<(?!\/)/.test(l) || /^\t* /.test(l) || !i && !/^\t\t\t/.test(l); }))) {
+        xml = xml.replace(/^\ufeff/, ''); /* the parser counts from after the mark */
+        var spans = new WeakMap(), doc0 = ctx.opts.parseXml(xml, spans), form = doc0 && doc0.tag === 'Form' ? doc0 : kid(doc0, 'Form');
+        var element = kid(kid(form, 'Attributes'), 'ConditionalAppearance'), at = element && element.kids.length && spans.get(element);
+        deeper = '';
+        m = at ? ['', '\t\t', exportLines(xml.slice(at.openEnd, at.closeStart), 3)] : null;
+    }
     var fmt = ctx.opts.format === '85' ? '85' : '83';
     /* without an appearance the document is there all the same (every form of the corpora has it; the platform refuses the form
      * without it): 8.3 with the empty output parameters, 8.5 an empty root */
@@ -2980,7 +3103,8 @@ function buildForm(xml, opts) {
     var doc = parsed || opts.parseXml(xml);
     var form = doc && doc.tag === 'Form' ? doc : doc && kid(doc, 'Form');
     if (!form) return { notes: ['не форма'], tree: null, text: null };
-    implicitButtonTypes(form, false);
+    /* absentParts: the parts the XML leaves out get no record, as in a file where the platform has not stored them */
+    if (!opts.absentParts) completeItems(form, opts.keepLostSources);
     var sourceSchema = /^2\.(\d+)$/.exec(form.attrs.version || '');
     ctx.sourceSchemaMinor = sourceSchema ? Number(sourceSchema[1]) : Infinity;
     var hasMainAttribute = hasMainFormAttribute(form);
@@ -3170,7 +3294,7 @@ function buildForm(xml, opts) {
     /* {0, n, {0, "Name", {Pattern}, key}…} */
     var params = kids(kid(form, 'Parameters'), 'Parameter').map(function (pe) {
         pe.kids.forEach(function (q) { if (q.tag !== 'Type' && q.tag !== 'KeyParameter') ctx.note('Параметр ' + pe.attrs.name + '.' + q.tag + ' не переводится'); });
-        return ['0', S(pe.attrs.name), typePattern(kid(pe, 'Type'), ctx, 'Параметр ' + pe.attrs.name), text(pe, 'KeyParameter') === 'true' ? '1' : '0'];
+        return ['0', S(pe.attrs.name), ownTypePattern(pe, ctx, 'Параметр ' + pe.attrs.name), text(pe, 'KeyParameter') === 'true' ? '1' : '0'];
     });
     tree[4] = ['0', String(params.length)].concat(params);
     Object.keys(ctx.reportComposers).forEach(function (a) {

@@ -9,11 +9,12 @@ const EDT_ATTRS = ['beginDate', 'endDate', 'daysRepeatPeriod', 'beginTime', 'end
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** Attributes in EDT order without the zero defaults and the empty dates (EDT writes neither). */
+/** Attributes in EDT order without the zero defaults; a daily schedule also drops the empty dates (EDT's import keeps
+ * them in the schedule itself: 1446 of 1450 jobs of the imported configurations). */
 function attrs(x, daily) {
   const m = new Map(x.attrs.map((a) => [lc(a.local), a.value]));
   return EDT_ATTRS.filter((n) => m.has(n) && m.get(n) !== '0'
-    && !((n === 'beginDate' || n === 'endDate') && m.get(n) === '0001-01-01')
+    && !(daily && (n === 'beginDate' || n === 'endDate') && m.get(n) === '0001-01-01')
     && !(daily && n === 'weeksPeriod' && m.get(n) === '1'))
     .map((n) => [n, m.get(n)]);
 }

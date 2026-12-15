@@ -11,6 +11,7 @@ import { parseXml } from '../v8-xml.mjs';
 import { readFile } from './io.mjs';
 import { kids, kid, attrOf } from './shape.mjs';
 import { warn, warnFile } from './warn.mjs';
+import { isFormat85 } from './modes.mjs';
 
 const crlf = (lines) => Buffer.from(lines.join('\r\n') + '\r\n', 'utf8');
 
@@ -29,7 +30,7 @@ const atLeast = (v, floor) => {
  */
 function externalInfo(dump, names) {
   const doc = parseXml(readFile(dump, `${names[0]}.xml`).toString('utf8'));
-  return { name: names[0], external: true, runtime: attrOf(doc, 'version') >= '2.21' ? '8.5.1' : RUNTIME_FLOOR };
+  return { name: names[0], external: true, runtime: isFormat85(attrOf(doc, 'version')) ? '8.5.1' : RUNTIME_FLOOR };
 }
 
 /** Configuration name and compatibility mode ("8.3.27") of a dump. */
@@ -43,7 +44,8 @@ export function projectInfo(dump, externals = []) {
     name: kid(props, 'Name').text,
     extension: !!kid(props, 'ConfigurationExtensionPurpose'),
     // A dump in the format of 8.5 (2.21) is imported as 8.5.1 whatever its mode (УТ 11.6 extension: 8.3.27).
-    runtime: /^Version\d/.test(mode) ? atLeast(mode.replace(/^Version/, '').replace(/_/g, '.'), attrOf(doc, 'version') >= '2.21' ? '8.5.1' : RUNTIME_FLOOR) : null,
+    // Without a mode of its own (DontUse, or none named) the configuration runs as the platform of the dump.
+    runtime: atLeast(/^Version\d/.test(mode) ? mode.replace(/^Version/, '').replace(/_/g, '.') : '0', isFormat85(attrOf(doc, 'version')) ? '8.5.1' : RUNTIME_FLOOR),
   };
 }
 

@@ -242,6 +242,7 @@ function parseFormat(el) {
         var tag = localName(c);
         if (!tag) continue;
         if (tag === 'format') fmt.numberFormat = localizedFrom(c);
+        else if (tag === 'mask' || tag === 'editFormat') fmt[tag] = localizedFrom(c) || String(c.textContent || '').trim();
         /* The XML tag is borderColor; the model shares bordersColor with mxl-preview. */
         else if (tag === 'borderColor') fmt.bordersColor = textOf(c);
         else if (tag === 'width' || tag === 'height') fmt[tag] = textOf(c);

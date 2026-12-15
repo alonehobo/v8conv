@@ -4932,6 +4932,11 @@ ${indentedLiteral};`);
       if (!tableCache.has(key)) tableCache.set(key, meta.resolveTable ? meta.resolveTable(name) : resolveTable(name, meta, out, lineOf));
       return tableCache.get(key);
     };
+    const listed = (name) => {
+      if (meta.resolveTable || !meta.list) return true;
+      const [word, object] = name.split("."), list = meta.list(KIND.get(word.toLowerCase())?.[2]);
+      return !list || list.has(object.toLowerCase());
+    };
     const temps = /* @__PURE__ */ new Map();
     const walk = (node, aliases) => {
       if (!node || typeof node !== "object") return;
@@ -5044,11 +5049,11 @@ ${indentedLiteral};`);
       for (let i = 0; i < parts.length; i++) {
         const n = String(parts[i]);
         const { types } = member;
-        if (n === "*" || !types || !opts.fieldsOnly && types.length !== 1) return;
+        if (n === "*" || !types || !opts.fieldsOnly && !types.length) return;
         const key = n.toLowerCase();
         const targets = [...new Set(types)].map((type) => {
           const target = refTable(type);
-          return target && table(target);
+          return target && listed(target) && table(target);
         });
         if (targets.some((target) => !target?.fields)) return;
         const matches = targets.filter((target) => target.fields.has(key));
@@ -5453,7 +5458,14 @@ ${indentedLiteral};`);
       const r = meta.register(dir, objName);
       if (!r) return { fields: null };
       const own = [...r.dims, ...r.resources, ...r.attrs];
+      const typedOwn = (names) => {
+        for (const n of names) {
+          const t = r.types && r.types.get(String(n).toLowerCase());
+          if (t && t.length) types.set(String(n).toLowerCase(), t);
+        }
+      };
       if (parts.length === 2) {
+        typedOwn(own);
         standard(std);
         for (const n of [...REGISTER_EXTRA, ...own]) add(n);
         for (const n of meta.extra ? meta.extra(dir, objName) : []) add(n);
@@ -5473,6 +5485,7 @@ ${indentedLiteral};`);
       }
       for (const f of vt.children || []) add(f.name);
       for (const n of [...REGISTER_EXTRA, ...r.dims, ...r.attrs]) add(n);
+      typedOwn([...r.dims, ...r.attrs]);
       for (const n of meta.extra ? meta.extra(dir, objName) : []) add(n);
       for (const p of PERIODS) add("\u041F\u0435\u0440\u0438\u043E\u0434" + p);
       for (const res of r.resources) for (const s of RESOURCE_SUFFIXES) add(res + s);

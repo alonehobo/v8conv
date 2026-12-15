@@ -26,12 +26,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { planConversion, ensureEmptyDir, dumpExternals } from './xml2edt.mjs';
 import { projectFiles, unknownFiles, unknownBack, isUnknownToEdt } from './project-files.mjs';
-import { withKeep, makePatch, splitKeep, applyPatch } from './xml-keep.mjs';
+import { withKeep, splitKeep, wholeEntry, wholeFile } from './xml-keep.mjs';
 import { writeFile, setWriteSink, listFilesAsync, setTrack, takeTrack } from './io.mjs';
-import { makeSelection, selectionOf, parseSelector, listScope, presence, dumpHas, edtHas, staleFiles, pruneStale, assertMirrorTarget } from './select.mjs';
+import { makeSelection, selectionOf, parseSelector, listScope, presence, dumpHas, edtHas, staleFiles, pruneStale, assertMirrorTarget, isOwnFile, objectOfFile, missingObjects } from './select.mjs';
+import { formatOfXml, isKnownFormat } from './modes.mjs';
 import { runParallel, startPool, defaultJobs } from './parallel.mjs';
 import { compareTrees, compareChecked, checkSink, formatReport } from './compare.mjs';
-import { formatWarnings, takeWarnings, warn } from './warn.mjs';
+import { formatWarnings, takeWarnings, warn, warnFile } from './warn.mjs';
 import { ensureSchemas } from './schemas.mjs';
 
 // A public copy keeps its big schemas gzipped: unpacked before any worker loads them.
@@ -104,6 +105,12 @@ function report(stats, t0, tPlan, extra) {
 /** End of a conversion: the full list to --warnings=<file>; exit code 3 when anything was guessed or dropped. */
 process.on('beforeExit', () => {
   if (flags.warnings) fs.writeFileSync(flags.warnings, JSON.stringify(allWarnings, null, 1));
+  // --require-complete: data left out is an error; what EDT itself does not keep (loss) and a guess stay warnings.
+  const dropped = flags['require-complete'] ? allWarnings.filter((w) => w.kind === 'drop') : [];
+  if (dropped.length) {
+    console.error(`--require-complete: ${dropped.length} left out, e.g. ${dropped[0].file}: ${dropped[0].code} ${dropped[0].detail}`);
+    process.exitCode = 1;
+  }
   if (allWarnings.length && !process.exitCode) process.exitCode = 3;
 });
 
@@ -135,8 +142,11 @@ async function runXml2Edt(dump, project, filter, reference, checkFilter, { sel, 
   let dumpFiles, items, merges, merged;
   try {
     dumpFiles = sel ? await listScope(dump, sel, 'dump') : await listFilesAsync(dump);
+    checkFormat(dump, dumpFiles);
     ({ items, merges, merged } = planConversion(dump, filter, dumpFiles));
   } catch (e) { await pool?.close(); throw e; }
+  // The configuration lists an object the dump does not hold: the project would name an object without files.
+  const missing = filter ? [] : missingObjects(dump, dumpFiles);
   const tPlan = Date.now();
   const convert = (direction, opts) => (pool ? pool.run(opts) : runParallel(direction, { root: dump, out: src, check, track, jobs, ...opts }));
   const extras = () => {
@@ -171,6 +181,11 @@ async function runXml2Edt(dump, project, filter, reference, checkFilter, { sel, 
     for (const w of takeWarnings()) stats.warnings.push(w);
   }
   setWriteSink(null);
+  if (missing.length) {
+    warnFile('Configuration.xml');
+    for (const m of missing) warn('loss', 'missing-object', `${m} is listed in ChildObjects, the dump has no such file`);
+    for (const w of takeWarnings()) stats.warnings.push(w);
+  }
   delete stats.checked;
   const kept = { keeps: stats.keeps, produced: stats.produced, failed: stats.keepFailed };
   delete stats.keeps; delete stats.produced; delete stats.keepFailed;
@@ -182,6 +197,17 @@ async function runXml2Edt(dump, project, filter, reference, checkFilter, { sel, 
   else if (tracked?.keepBody.length) for (const p of tracked.keepBody) rewrite(p, (t) => withKeep(t, {}));
   if (tracked) await finishTracked(src, tracked, sel, 'edt', mirror, stats.failed);
   return stats;
+}
+
+/** A dump in a format newer than the converter knows is refused: its new elements would be dropped or guessed. */
+function checkFormat(dump, files) {
+  const root = files.includes('Configuration.xml') ? 'Configuration.xml' : [...dumpExternals(dump, files).keys()].map((n) => `${n}.xml`)[0];
+  if (!root) return;
+  const format = formatOfXml(fs.readFileSync(path.join(dump, root), 'utf8').slice(0, 4096));
+  if (format && !isKnownFormat(format)) {
+    console.error(`${root}: XML format ${format} is not supported, the last known one is 2.22`);
+    process.exit(1);
+  }
 }
 
 /** The dump is of an extension (its form schema differs, form-rev.mjs). */
@@ -218,7 +244,8 @@ function takeTracked(stats) {
 /** Files of the target scope not written by the run: reported, deleted with --mirror. */
 async function finishTracked(root, tracked, sel, side, mirror, failed = []) {
   const files = sel ? await listScope(root, sel, side) : fs.existsSync(root) ? await listFilesAsync(root) : [];
-  let stale = staleFiles(root, files, tracked.outputs, sel?.[side]);
+  // Files that are not of a dump or a project are the user's own: never stale.
+  let stale = staleFiles(root, files.filter((rel) => isOwnFile(rel, side)), tracked.outputs, sel?.[side]);
   // An object whose conversion failed wrote nothing: its old files in the target are not stale (#6). A failure that
   // names no object (a write error) keeps every file.
   const kept = keptByFailures(failed);
@@ -263,6 +290,10 @@ function applyKeep(dump, project, dumpFiles, stats, { sel, keepBody = [], oldCon
   // Dump files nothing produces (the Configurator's own index excepted) go whole into Configuration.mdo.
   const produced = new Set(stats.produced);
   const orphans = {};
+  const whole = (rel, full) => {
+    const object = objectOfFile(rel);
+    return wholeEntry(fs.readFileSync(full), object && edtHas(src, object) ? object : undefined);
+  };
   for (const rel of dumpFiles) {
     // Selected objects: only their files are looked at (the rest is not produced by this run).
     if (sel && !sel.dump.test(rel)) continue;
@@ -270,8 +301,7 @@ function applyKeep(dump, project, dumpFiles, stats, { sel, keepBody = [], oldCon
     const full = path.join(dump, ...rel.split('/'));
     // A text patch holds at most a few hundred megabytes: a bigger file is reported, not kept.
     if (fs.statSync(full).size > 256 * 1024 * 1024) { warn('loss', 'xml-keep-too-large', `${rel}: too large to keep in Configuration.mdo`); continue; }
-    const buf = fs.readFileSync(full);
-    orphans[rel] = { o: 1, p: makePatch('', buf.toString('utf8')) };
+    orphans[rel] = whole(rel, full);
   }
   // Several items may keep into one owner (a module and its form): their entries add up.
   const byFile = new Map();
@@ -289,7 +319,7 @@ function applyKeep(dump, project, dumpFiles, stats, { sel, keepBody = [], oldCon
       if (sel.dump.test(rel)) { delete entries[rel]; continue; }
       if (!sel.hasConfiguration) continue;
       const full = path.join(dump, ...rel.split('/'));
-      if (fs.existsSync(full)) entries[rel] = { o: 1, p: makePatch('', fs.readFileSync(full, 'utf8')) };
+      if (fs.existsSync(full)) entries[rel] = whole(rel, full);
     }
     byFile.set(CFG, { ...entries, ...orphans });
   }
@@ -312,7 +342,11 @@ function applyKeep(dump, project, dumpFiles, stats, { sel, keepBody = [], oldCon
     fs.mkdirSync(path.join(project, '.xml-keep'), { recursive: true });
     fs.copyFileSync(path.join(dump, 'ConfigDumpInfo.xml'), path.join(project, '.xml-keep', 'ConfigDumpInfo.xml'));
   }
-  for (const w of [...(stats.warnings || []), ...takeWarnings()]) allWarnings.push(w);
+  // A file whose way back failed has nothing kept: what EDT loses of it is lost.
+  for (const f of stats.failed) { warnFile(f.split(': ')[0]); warn('loss', 'xml-keep-failed', f); }
+  const added = [...(stats.warnings || []), ...takeWarnings()];
+  for (const w of added) allWarnings.push(w);
+  if (stats.failed.length) for (const l of formatWarnings(added)) console.error(l);
   console.log(JSON.stringify({ keep: { files: kept, dumpFiles: parts, orphans: Object.keys(orphans).length, failed: stats.failed.length, failedSamples: stats.failed.slice(0, 5), workerSeconds: (tWorkers - t0) / 1000, seconds: (Date.now() - t0) / 1000 } }));
 }
 
@@ -368,8 +402,8 @@ async function runEdt2Xml(project, dump, filter, reference, { sel, mirror } = {}
   if (sel && !sel.hasConfiguration) {
     if (check) setWriteSink(checkSink(dump, reference, checked));
     for (const [rel, e] of Object.entries(readKeep(path.join(src, 'Configuration', 'Configuration.mdo')))) {
-      if (!e.o || e.p === null || !sel.dump.test(rel)) continue;
-      writeFile(dump, rel, Buffer.from(applyPatch('', e.p, true, rel), 'utf8'));
+      if (!e.o || !sel.dump.test(rel) || (e.w && !edtHas(src, e.w))) continue;
+      writeFile(dump, rel, wholeFile(e, rel));
       stats.written++;
     }
     setWriteSink(null);

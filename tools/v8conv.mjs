@@ -10,8 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { rmTreeSync } from './edt-xml/rmtree.mjs';
 
-export const VERSION = '1.0.5';
+export const VERSION = '1.0.6';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TOOLS = { pack: path.join(here, 'v8-pack.mjs'), edt: path.join(here, 'edt-xml', 'cli.mjs') };
 
@@ -32,7 +33,7 @@ const O = {
   only: { value: 'regex', help: 'только файлы источника, чьи относительные пути подходят под регулярное выражение' },
   objects: { value: 'список', help: 'только эти объекты, через запятую (Catalog.Товары, Catalogs/Товары, Subsystem.A.Subsystem.B, Configuration), в существующий результат. Добавленный или удалённый объект тянет за собой конфигурацию' },
   exactObjects: { name: 'exact-objects', help: 'с --objects: конфигурацию не добавлять никогда' },
-  mirror: { help: 'результат повторяет источник: непустой результат допустим, совпадающие файлы не переписываются, лишние удаляются' },
+  mirror: { help: 'результат повторяет источник: непустой результат допустим, совпадающие файлы не переписываются, лишние файлы выгрузки или проекта удаляются (чужие, как .git и README, остаются)' },
   force: { help: 'писать в непустой каталог результата' },
   warnings: { value: 'файл.json', help: 'полный список предупреждений (сводка — в stderr)' },
   top: { value: 'N', help: 'сколько групп расхождений показать в отчёте сравнения' },
@@ -56,6 +57,7 @@ export const COMMANDS = {
       opt('notes')],
     examples: ['unpack Обработка.epf out/Обработка', 'unpack base.cf dump --format=85', 'unpack ext.cfe ext-dump --parent=base.cf'],
     steps: (a, f) => [{ tool: 'pack', argv: ['unpack', ...a, ...f] }],
+    pre: (a) => needBinary(a[0]),
   },
   pack: {
     group: 'Бинарные файлы ⇄ XML-выгрузка',
@@ -67,6 +69,7 @@ export const COMMANDS = {
       opt('versionProof'), opt('requireComplete'), opt('requirePropertyRoundtrip'), opt('notes')],
     examples: ['pack out/Обработка Обработка.epf', 'pack dump base.cf --source=base-original.cf'],
     steps: (a, f) => [{ tool: 'pack', argv: ['pack', ...a, ...f] }],
+    pre: (a) => needDumpFor(a[0], a[1]),
   },
   xml2edt: {
     group: 'XML-выгрузка ⇄ проект EDT',
@@ -123,7 +126,8 @@ export const COMMANDS = {
     },
     pre: (a, flags) => {
       if (!flags.force && !flags.mirror && nonEmpty(a[1])) return `каталог проекта не пуст: ${a[1]} (укажите --force или --mirror)`;
-      if (!fs.existsSync(a[0])) return `файл не найден: ${a[0]}`;
+      const bad = needBinary(a[0]);
+      if (bad) return bad;
       if (flags.work && nonEmpty(flags.work)) return `каталог --work не пуст: ${flags.work}`;
       return null;
     },
@@ -138,13 +142,14 @@ export const COMMANDS = {
     options: [opt('jobs', { to: 'edt' }), opt('warnings', { to: 'edt' }),
       opt('format', { to: 'pack' }), opt('source', { to: 'pack' }), opt('parent', { to: 'pack' }), opt('context', { to: 'pack' }),
       opt('like', { to: 'pack', help: 'выгрузка в виде Конфигуратора. По умолчанию — ibcmd' }),
-      opt('requireComplete', { to: 'pack' }), opt('requirePropertyRoundtrip', { to: 'pack' }), opt('notes', { to: 'pack' }), opt('work')],
+      opt('requireComplete', { to: 'pack', help: 'ошибка вместо частичного результата: файл не собирается, если конвертация или сборка что-то отбросила' }), opt('requirePropertyRoundtrip', { to: 'pack' }), opt('notes', { to: 'pack' }), opt('work')],
     examples: ['edt2bin edt/Ext ext.cfe --parent=base.cf', 'edt2bin edt/Base base.cf --source=base-original.cf', 'edt2bin edt/Обработка Обработка.epf'],
     steps: (a, f, x) => [
-      { tool: 'edt', argv: ['edt2xml', a[0], x.work, ...f.edt, ...(x.workGiven ? ['--mirror'] : [])], label: 'конвертация в XML' },
+      // Strict: what the conversion leaves out stops the build, pack cannot see it in the dump.
+      { tool: 'edt', argv: ['edt2xml', a[0], x.work, ...f.edt, ...(x.workGiven ? ['--mirror'] : []), ...(f.pack.includes('--require-complete') ? ['--require-complete'] : [])], label: 'конвертация в XML' },
       { tool: 'pack', argv: ['pack', x.work, a[1], ...f.pack], label: 'сборка' },
     ],
-    pre: (a) => needProjectFor(a[0], a[1]),
+    pre: (a, flags) => needProjectFor(a[0], a[1]) || (flags.work ? sameWork(a[0], flags.work) : null),
     work: true,
   },
   compare: {
@@ -221,13 +226,40 @@ const needDump = (dir) => (!isDir(dir) ? `каталог не найден: ${di
 const needProject = (dir) => (fs.existsSync(path.join(dir, 'src', 'Configuration', 'Configuration.mdo')) || projectExternals(dir).length ? null
   : fs.existsSync(path.join(dir, 'src')) ? `не проект конфигурации, расширения или внешних объектов (нет src/Configuration/Configuration.mdo, src/ExternalDataProcessors, src/ExternalReports): ${dir}`
     : `не проект EDT (нет src/): ${dir}`);
+const BINARY = /\.(cf|cfe|epf|erf)$/i;
+const needKind = (file) => (BINARY.test(file) ? null : `неизвестный вид файла (нужен .cf, .cfe, .epf или .erf): ${file}`);
+const needBinary = (file) => (!fs.existsSync(file) ? `файл не найден: ${file}` : isDir(file) ? `это каталог, а не файл: ${file}` : needKind(file));
+const textOf = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+/** A configuration goes to .cf and an extension to .cfe; `extension` tells which the sources in `dir` are. */
+const needConfigKind = (extension, file, dir) => (extension === /\.cfe$/i.test(file) ? null
+  : `${extension ? 'расширение собирается в .cfe' : 'конфигурация собирается в .cf'}, не в ${path.basename(file)}: ${dir}`);
+/** pack: the dump must be of what the file's extension names. */
+function needDumpFor(dir, file) {
+  const bad = needDump(dir) || needKind(file);
+  if (bad) return bad;
+  if (fs.existsSync(path.join(dir, 'Configuration.xml'))) {
+    if (isExternal(file)) return `выгрузка конфигурации или расширения собирается в .cf или .cfe, не в ${path.basename(file)}: ${dir}`;
+    return needConfigKind(/<ConfigurationExtensionPurpose>|<ObjectBelonging>/.test(textOf(path.join(dir, 'Configuration.xml'))), file, dir);
+  }
+  if (!isExternal(file)) return `выгрузка внешнего объекта собирается в .epf или .erf, не в ${path.basename(file)}: ${dir}`;
+  const kind = file.slice(-3).toLowerCase(), ext = dumpExternals(dir);
+  return ext.some(([, k]) => k === kind) ? null : `в выгрузке ${kind === 'epf' ? 'внешний отчёт' : 'внешняя обработка'} ${ext[0][0]}: укажите файл .${ext[0][1]}`;
+}
+/** edt2bin --work: a folder in use is refreshed only when it holds the dump of this very configuration. */
+function sameWork(project, work) {
+  if (!nonEmpty(work)) return null;
+  const uuid = (file) => /<(?:\w+:)?Configuration\b[^>]*?\suuid="([^"]+)"/.exec(textOf(file))?.[1];
+  const mine = uuid(path.join(project, 'src', 'Configuration', 'Configuration.mdo')), theirs = uuid(path.join(work, 'Configuration.xml'));
+  return mine && theirs && mine !== theirs ? `в каталоге --work выгрузка другой конфигурации: ${work}` : null;
+}
 /** edt2bin: the kind of the project must fit the file; a binary holds one external object. */
 function needProjectFor(dir, file) {
-  const bad = needProject(dir);
+  const bad = needProject(dir) || needKind(file);
   if (bad) return bad;
   const ext = projectExternals(dir);
-  const isConfig = fs.existsSync(path.join(dir, 'src', 'Configuration', 'Configuration.mdo'));
-  if (!isExternal(file)) return isConfig ? null : `проект внешних объектов собирается в .epf или .erf, не в ${path.basename(file)}: ${dir}`;
+  const mdo = path.join(dir, 'src', 'Configuration', 'Configuration.mdo');
+  const isConfig = fs.existsSync(mdo);
+  if (!isExternal(file)) return isConfig ? needConfigKind(/<configurationExtensionPurpose>|<objectBelonging>/.test(textOf(mdo)), file, dir) : `проект внешних объектов собирается в .epf или .erf, не в ${path.basename(file)}: ${dir}`;
   if (isConfig) return `проект конфигурации или расширения собирается в .cf или .cfe, не в ${path.basename(file)}: ${dir}`;
   const kind = file.slice(-3).toLowerCase();
   const fit = ext.filter(([, k]) => k === kind);
@@ -412,7 +444,7 @@ export function main(argv, io = {}) {
       code = Math.max(code, c);
     }
   } finally {
-    if (cmd.work && !x.workGiven) fs.rmSync(x.work, { recursive: true, force: true });
+    if (cmd.work && !x.workGiven) rmTreeSync(x.work);
   }
   return code;
 }

@@ -109,6 +109,20 @@ export function presence(sel, inSource, inTarget) {
 
 const key = process.platform === 'win32' ? (s) => s.toLowerCase() : (s) => s;
 
+/** Folders a dump and src/ of an EDT project hold besides those of the object kinds. */
+const OWN_FOLDERS = { dump: new Set(['Ext', 'Interfaces']), edt: new Set(['Configuration', 'ExternalDataProcessors', 'ExternalReports']) };
+/**
+ * A file of the side's own layout, so one a mirror may delete. The rest is the user's: files of git anywhere,
+ * README.md, .v8-project.json, notes and folders beside the dump (the packer leaves them out as well).
+ */
+export function isOwnFile(rel, side) {
+  if (/(?:^|\/)\.git/.test(rel)) return false;
+  const i = rel.indexOf('/');
+  if (i < 0) return side === 'dump' && (rel === 'Configuration.xml' || rel === 'ConfigDumpInfo.xml');
+  const folder = rel.slice(0, i);
+  return KIND_FOLDERS.has(folder) || OWN_FOLDERS[side].has(folder);
+}
+
 /**
  * Files under `root` (forward-slash relative paths in `files`) that pass `scope` and were not written by
  * this run (`outputs`: absolute paths). Windows paths compare without case.
@@ -142,4 +156,19 @@ export function pruneStale(root, stale) {
 export function assertMirrorTarget(dir, marker, what) {
   if (!fs.existsSync(dir) || !fs.readdirSync(dir).length) return;
   if (!fs.existsSync(path.join(dir, ...marker.split('/')))) throw new Error(`--mirror: ${dir} is not empty and holds no ${marker}: not ${what}`);
+}
+
+/** The top-level object a dump file belongs to (`Catalogs/Товары`), null for files of the configuration itself. */
+export function objectOfFile(rel) {
+  const [folder, name] = rel.split('/');
+  return name && KIND_FOLDERS.has(folder) && folder !== 'Languages' ? `${folder}/${name.replace(/\.xml$/, '')}` : null;
+}
+
+/** Descriptors of the objects Configuration.xml lists in ChildObjects that are not among `files` of the dump. */
+export function missingObjects(dump, files) {
+  if (!files.includes('Configuration.xml')) return [];
+  const text = fs.readFileSync(path.join(dump, 'Configuration.xml'), 'utf8');
+  const list = /<ChildObjects>([\s\S]*?)<\/ChildObjects>/.exec(text)?.[1] ?? '';
+  const have = new Set(files.map(key));
+  return [...list.matchAll(/<(\w+)>([^<]+)<\/\1>/g)].map(([, kind, name]) => `${folderOf(kind)}/${name.trim()}.xml`).filter((rel) => !have.has(key(rel)));
 }

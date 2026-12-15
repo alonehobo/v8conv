@@ -50,12 +50,17 @@ test('bad calls exit 2 with a hint and run nothing', () => {
   assert.throws(() => parseArgs('pack', ['d', 'f', '--notes=a', '--notes=b']), UsageError);
 });
 
-test('options pass through as --name=value, both spellings', () => {
-  const r = call(['pack', 'dir', 'f.cf', '--format', '85', '--source=s.cf', '--require-complete']);
-  assert.equal(r.code, 0);
-  assert.deepEqual(r.steps, [{ tool: 'pack', argv: ['pack', 'dir', 'f.cf', '--format=85', '--source=s.cf', '--require-complete'] }]);
+test('options pass through as --name=value, both spellings', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'v8conv-test-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const cf = path.join(tmp, 'a.cf');
+  fs.writeFileSync(path.join(tmp, 'Configuration.xml'), '');
+  fs.writeFileSync(cf, '');
+  const r = call(['pack', tmp, 'f.cf', '--format', '85', '--source=s.cf', '--require-complete']);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(r.steps, [{ tool: 'pack', argv: ['pack', tmp, 'f.cf', '--format=85', '--source=s.cf', '--require-complete'] }]);
   // unpack with --hash needs no output folder
-  assert.deepEqual(call(['unpack', 'a.cf', '--hash=h.json']).steps[0].argv, ['unpack', 'a.cf', '--hash=h.json']);
+  assert.deepEqual(call(['unpack', cf, '--hash=h.json']).steps[0].argv, ['unpack', cf, '--hash=h.json']);
   assert.deepEqual(call(['compare', 'a', 'b', '--', '-odd']).code, 2);
 });
 

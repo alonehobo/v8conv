@@ -726,7 +726,7 @@
   "extOrder": []
  },
  "ButtonGroup": {
-  "n": 266379,
+  "n": 266440,
   "xsi": "form:FormGroup",
   "type": "-",
   "ext": "form:ButtonGroupExtInfo",
@@ -835,7 +835,7 @@
   ]
  },
  "ButtonGroup>ExtendedTooltip": {
-  "n": 266379,
+  "n": 266440,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -886,7 +886,7 @@
   ]
  },
  "Button[CommandBarButton]": {
-  "n": 970398,
+  "n": 970399,
   "xsi": "form:Button",
   "type": "-",
   "ext": "-",
@@ -1110,7 +1110,7 @@
   "extOrder": []
  },
  "Button[CommandBarButton]>ExtendedTooltip": {
-  "n": 970398,
+  "n": 970399,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -1189,7 +1189,7 @@
   ]
  },
  "Button[CommandBarHyperlink]": {
-  "n": 1949,
+  "n": 1950,
   "xsi": "form:Button",
   "type": "CommandBarHyperlink",
   "ext": "-",
@@ -1386,7 +1386,7 @@
   "extOrder": []
  },
  "Button[CommandBarHyperlink]>ExtendedTooltip": {
-  "n": 1949,
+  "n": 1950,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -1448,7 +1448,7 @@
   ]
  },
  "Button[Hyperlink]": {
-  "n": 29615,
+  "n": 29616,
   "xsi": "form:Button",
   "type": "Hyperlink",
   "ext": "-",
@@ -1670,7 +1670,7 @@
   "extOrder": []
  },
  "Button[Hyperlink]>ExtendedTooltip": {
-  "n": 29615,
+  "n": 29616,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -1762,7 +1762,7 @@
   ]
  },
  "Button[UsualButton]": {
-  "n": 72942,
+  "n": 73072,
   "xsi": "form:Button",
   "type": "UsualButton",
   "ext": "-",
@@ -1808,7 +1808,8 @@
    "CommandUniqueness": "item:commandUniqueness",
    "Shortcut": "item:shortcut",
    "MinWidth": "item:minWidth",
-   "PlacementArea": "item:placementArea"
+   "PlacementArea": "item:placementArea",
+   "BackPictureEffect": "item:backPictureEffect"
   },
   "emfDefault": {
    "Visible": "false",
@@ -1887,6 +1888,7 @@
    "AutoMaxWidth",
    "BackColor",
    "BackPicture",
+   "BackPictureEffect",
    "BorderColor",
    "ButtonImportance",
    "CardPictureAndTitleAlign",
@@ -2001,12 +2003,13 @@
    "backPicture",
    "locationInCommandBar",
    "onMainServerUnavalableBehavior",
-   "commandUniqueness"
+   "commandUniqueness",
+   "backPictureEffect"
   ],
   "extOrder": []
  },
  "Button[UsualButton]>ExtendedTooltip": {
-  "n": 72942,
+  "n": 73072,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -2100,7 +2103,7 @@
   ]
  },
  "CalendarField": {
-  "n": 302,
+  "n": 495,
   "xsi": "form:FormField",
   "type": "CalendarField",
   "ext": "form:CalendarFieldExtInfo",
@@ -2161,7 +2164,15 @@
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
    "MaxWidth": "ext:maxWidth",
    "MinWidth": "ext:minWidth",
-   "EnableStartDrag": "ext:enableStartDrag"
+   "EnableStartDrag": "ext:enableStartDrag",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "ShowCurrentDate": "false",
@@ -2313,15 +2324,20 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "BeginOfRepresentationPeriod",
    "Border",
    "BorderColor",
    "CalendarNavigation",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "DataPath",
    "DefaultItem",
    "DisplayImportance",
@@ -2346,6 +2362,7 @@
    "HeightInMonths",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -2357,6 +2374,7 @@
    "ShowInFooter",
    "ShowInHeader",
    "ShowMonthsPanel",
+   "ShowTitleInCard",
    "SkipOnInput",
    "Title",
    "TitleBackColor",
@@ -2373,6 +2391,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "WidthInMonths",
    "event:Drag",
    "event:DragCheck",
@@ -2446,6 +2465,7 @@
    "horizontalAlign",
    "verticalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -2461,6 +2481,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -2490,7 +2517,7 @@
   ]
  },
  "CalendarField>ContextMenu": {
-  "n": 302,
+  "n": 495,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -2514,7 +2541,7 @@
   "extOrder": []
  },
  "CalendarField>ExtendedTooltip": {
-  "n": 302,
+  "n": 495,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -2570,7 +2597,7 @@
   ]
  },
  "ChartField": {
-  "n": 388,
+  "n": 554,
   "xsi": "form:FormField",
   "type": "ChartField",
   "ext": "form:ChartFieldExtInfo",
@@ -2618,7 +2645,15 @@
    "HeaderHorizontalAlign": "item:headerHorizontalAlign",
    "FooterHorizontalAlign": "item:footerHorizontalAlign",
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
-   "MinWidth": "ext:minWidth"
+   "MinWidth": "ext:minWidth",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "Visible": "false",
@@ -2719,11 +2754,16 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "DataPath",
    "DefaultItem",
    "DisplayImportance",
@@ -2743,6 +2783,7 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -2751,6 +2792,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "Title",
    "TitleBackColor",
@@ -2767,6 +2809,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "event:DetailProcessing",
    "event:OnActivate",
    "event:OnValueEdit",
@@ -2821,6 +2864,7 @@
    "warningOnEditRepresentation",
    "horizontalAlign",
    "verticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -2836,6 +2880,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -2852,7 +2903,7 @@
   ]
  },
  "ChartField>ContextMenu": {
-  "n": 388,
+  "n": 554,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -2880,7 +2931,7 @@
   "extOrder": []
  },
  "ChartField>ExtendedTooltip": {
-  "n": 388,
+  "n": 554,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -2925,7 +2976,7 @@
   ]
  },
  "CheckBoxField": {
-  "n": 90422,
+  "n": 90607,
   "xsi": "form:FormField",
   "type": "CheckBoxField",
   "ext": "form:CheckBoxFieldExtInfo",
@@ -2984,6 +3035,9 @@
    "TextColor": "ext:textColor",
    "Font": "ext:font",
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "WidthInCard": "item:widthInCard",
    "FooterDataPath": "item:footerDataPath"
   },
   "emfDefault": {
@@ -3046,6 +3100,7 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoWidthInTable",
@@ -3054,6 +3109,7 @@
    "CellHyperlink",
    "CellHyperlinkDisplayVariant",
    "CellHyperlinkRepresentation",
+   "CellMark",
    "CheckBoxType",
    "DataPath",
    "DefaultItem",
@@ -3104,6 +3160,7 @@
    "Visible",
    "WarningOnEdit",
    "WarningOnEditRepresentation",
+   "WidthInCard",
    "event:OnChange"
   ],
   "itemOrder": [
@@ -3156,6 +3213,9 @@
    "footerFont",
    "footerPicture",
    "onMainServerUnavalableBehavior",
+   "cellMark",
+   "appearanceInCard",
+   "widthInCard",
    "footerDataPath",
    "extInfo"
   ],
@@ -3176,7 +3236,7 @@
   ]
  },
  "CheckBoxField>ContextMenu": {
-  "n": 90422,
+  "n": 90607,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -3204,7 +3264,7 @@
   "extOrder": []
  },
  "CheckBoxField>ExtendedTooltip": {
-  "n": 90422,
+  "n": 90607,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -3317,7 +3377,7 @@
   ]
  },
  "ColumnGroup": {
-  "n": 53726,
+  "n": 53809,
   "xsi": "form:FormGroup",
   "type": "ColumnGroup",
   "ext": "form:ColumnGroupExtInfo",
@@ -3556,12 +3616,12 @@
    "headerDataPath",
    "headerHorizontalAlign",
    "fixingInTable",
-   "showInCard",
-   "headerFormat"
+   "headerFormat",
+   "showInCard"
   ]
  },
  "ColumnGroup>ExtendedTooltip": {
-  "n": 53726,
+  "n": 53809,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -3725,7 +3785,7 @@
   "extOrder": []
  },
  "CommandBar": {
-  "n": 31935,
+  "n": 31996,
   "xsi": "form:FormGroup",
   "type": "CommandBar",
   "ext": "form:CommandBarExtInfo",
@@ -3848,7 +3908,7 @@
   ]
  },
  "CommandBar>ExtendedTooltip": {
-  "n": 31935,
+  "n": 31996,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -3899,7 +3959,7 @@
   ]
  },
  "Form": {
-  "n": 106528,
+  "n": 106592,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -4405,7 +4465,7 @@
   ]
  },
  "Form>AutoCommandBar": {
-  "n": 106528,
+  "n": 106592,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -4448,7 +4508,7 @@
   "extOrder": []
  },
  "FormattedDocumentField": {
-  "n": 831,
+  "n": 1015,
   "xsi": "form:FormField",
   "type": "FormattedDocumentField",
   "ext": "form:FormattedDocFieldExtInfo",
@@ -4498,7 +4558,15 @@
    "FooterHorizontalAlign": "item:footerHorizontalAlign",
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
    "MinWidth": "ext:minWidth",
-   "Output": "ext:output"
+   "Output": "ext:output",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "Visible": "false",
@@ -4600,13 +4668,18 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "BackColor",
    "BorderColor",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "CommandSet",
    "DataPath",
    "DefaultItem",
@@ -4628,6 +4701,7 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -4637,6 +4711,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "TextColor",
    "Title",
@@ -4654,6 +4729,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "event:OnChange"
   ],
   "injectExt": {
@@ -4707,6 +4783,7 @@
    "horizontalAlign",
    "verticalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -4722,6 +4799,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -4742,7 +4826,7 @@
   ]
  },
  "FormattedDocumentField>ContextMenu": {
-  "n": 831,
+  "n": 1015,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -4770,7 +4854,7 @@
   "extOrder": []
  },
  "FormattedDocumentField>ExtendedTooltip": {
-  "n": 831,
+  "n": 1015,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -4815,7 +4899,7 @@
   ]
  },
  "GanttChartField": {
-  "n": 246,
+  "n": 430,
   "xsi": "form:FormField",
   "type": "GanttChartField",
   "ext": "form:GanttChartFieldExtInfo",
@@ -4868,7 +4952,15 @@
    "ValuesSelectionMode": "ext:valuesSelectionMode",
    "IntervalsSelectionMode": "ext:intervalsSelectionMode",
    "ShowHorizontalLinesFlag": "ext:showHorizontalLinesFlag",
-   "ShowVerticalLinesFlag": "ext:showVerticalLinesFlag"
+   "ShowVerticalLinesFlag": "ext:showVerticalLinesFlag",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "HorizontalStretch": "false",
@@ -4879,7 +4971,8 @@
    "HeaderHorizontalAlign": "Auto",
    "ShowInFooter": "false",
    "AutoMaxWidth": "false",
-   "AutoMaxHeight": "false"
+   "AutoMaxHeight": "false",
+   "AutoEditMode": "true"
   },
   "inject": {
    "item:visible": {
@@ -4968,10 +5061,16 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
+   "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "DataPath",
    "DefaultItem",
    "DisplayImportance",
@@ -4992,6 +5091,7 @@
    "HorizontalAlign",
    "HorizontalStretch",
    "IntervalsSelectionMode",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -5001,6 +5101,7 @@
    "ShowHorizontalLinesFlag",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "ShowVerticalLinesFlag",
    "SkipOnInput",
    "TableLocation",
@@ -5020,6 +5121,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "event:DetailProcessing",
    "event:OnChange",
    "event:OnIntervalEditEnd",
@@ -5075,6 +5177,7 @@
    "verticalAlign",
    "groupHorizontalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -5090,6 +5193,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -5112,7 +5222,7 @@
   ]
  },
  "GanttChartField>ContextMenu": {
-  "n": 246,
+  "n": 430,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -5140,7 +5250,7 @@
   "extOrder": []
  },
  "GanttChartField>ExtendedTooltip": {
-  "n": 246,
+  "n": 430,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -5924,7 +6034,7 @@
   ]
  },
  "GraphicalSchemaField": {
-  "n": 269,
+  "n": 444,
   "xsi": "form:FormField",
   "type": "GraphicalSchemaField",
   "ext": "form:FlowchartFieldExtInfo",
@@ -5973,7 +6083,15 @@
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
    "MaxWidth": "ext:maxWidth",
    "MinWidth": "ext:minWidth",
-   "MaxHeight": "ext:maxHeight"
+   "MaxHeight": "ext:maxHeight",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "Edit": "false",
@@ -6082,12 +6200,17 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "BorderColor",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "CommandSet",
    "DataPath",
    "DefaultItem",
@@ -6109,6 +6232,7 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -6118,6 +6242,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "Title",
    "TitleBackColor",
@@ -6134,6 +6259,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "event:OnActivate",
    "event:OnChange",
    "event:Selection"
@@ -6192,6 +6318,7 @@
    "verticalAlign",
    "groupHorizontalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -6207,6 +6334,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -6226,7 +6360,7 @@
   ]
  },
  "GraphicalSchemaField>ContextMenu": {
-  "n": 269,
+  "n": 444,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -6254,7 +6388,7 @@
   "extOrder": []
  },
  "GraphicalSchemaField>ExtendedTooltip": {
-  "n": 269,
+  "n": 444,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -6299,7 +6433,7 @@
   ]
  },
  "HTMLDocumentField": {
-  "n": 2682,
+  "n": 2856,
   "xsi": "form:FormField",
   "type": "HTMLDocumentField",
   "ext": "form:HtmlFieldExtInfo",
@@ -6350,7 +6484,14 @@
    "HeaderHorizontalAlign": "item:headerHorizontalAlign",
    "FooterHorizontalAlign": "item:footerHorizontalAlign",
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
-   "MinWidth": "ext:minWidth"
+   "MinWidth": "ext:minWidth",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard"
   },
   "emfDefault": {
    "AutoMaxWidth": "false",
@@ -6451,6 +6592,7 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
@@ -6459,6 +6601,9 @@
    "Border",
    "BorderColor",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "DataPath",
    "DefaultItem",
    "DisplayImportance",
@@ -6478,6 +6623,7 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -6487,6 +6633,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "Title",
    "TitleBackColor",
@@ -6503,6 +6650,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "event:BeforePrint",
    "event:DocumentComplete",
    "event:OnClick"
@@ -6556,6 +6704,7 @@
    "horizontalAlign",
    "verticalAlign",
    "groupHorizontalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -6572,6 +6721,12 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
    "extInfo"
   ],
   "extOrder": [
@@ -6591,7 +6746,7 @@
   ]
  },
  "HTMLDocumentField>ContextMenu": {
-  "n": 2682,
+  "n": 2856,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -6619,7 +6774,7 @@
   "extOrder": []
  },
  "HTMLDocumentField>ExtendedTooltip": {
-  "n": 2682,
+  "n": 2856,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -6664,7 +6819,7 @@
   ]
  },
  "InputField": {
-  "n": 625975,
+  "n": 626339,
   "xsi": "form:FormField",
   "type": "InputField",
   "ext": "form:InputFieldExtInfo",
@@ -6798,6 +6953,7 @@
    "event:CommandGenerateProcessing": "ext",
    "AutoCapitalizationOnTextInput": "ext:autoCapitalizationOnTextInput",
    "FooterBackColor": "item:footerBackColor",
+   "MultipleValuesPicture": "ext:multipleValuesPicture",
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
    "MinWidth": "ext:minWidth",
    "AllowMultipleValuesDuplicates": "ext:allowMultipleValuesDuplicates",
@@ -7001,6 +7157,7 @@
    "MultipleValuesBackColor",
    "MultipleValuesFont",
    "MultipleValuesHyperlink",
+   "MultipleValuesPicture",
    "MultipleValuesTextColor",
    "OnMainServerUnavalableBehavior",
    "OnScreenKeyboardReturnKeyText",
@@ -7241,11 +7398,12 @@
    "multipleValuePresentDataPath",
    "dropListHint",
    "choiceHistoryOnInput",
+   "multipleValuesPicture",
    "onScreenKeyboardReturnKeyText"
   ]
  },
  "InputField>ContextMenu": {
-  "n": 625975,
+  "n": 626339,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -7273,7 +7431,7 @@
   "extOrder": []
  },
  "InputField>ExtendedTooltip": {
-  "n": 625975,
+  "n": 626339,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -7396,7 +7554,7 @@
   ]
  },
  "LabelDecoration": {
-  "n": 304389,
+  "n": 304475,
   "xsi": "form:Decoration",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -7569,7 +7727,7 @@
   ]
  },
  "LabelDecoration>ContextMenu": {
-  "n": 304389,
+  "n": 304475,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -7597,7 +7755,7 @@
   "extOrder": []
  },
  "LabelDecoration>ExtendedTooltip": {
-  "n": 304389,
+  "n": 304475,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -7700,7 +7858,7 @@
   ]
  },
  "LabelField": {
-  "n": 289049,
+  "n": 289245,
   "xsi": "form:FormField",
   "type": "LabelField",
   "ext": "form:LabelFieldExtInfo",
@@ -7765,7 +7923,10 @@
    "FooterBackColor": "item:footerBackColor",
    "FooterPicture": "item:footerPicture",
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
-   "MinWidth": "ext:minWidth"
+   "MinWidth": "ext:minWidth",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "AppearanceInCard": "item:appearanceInCard",
+   "WidthInCard": "item:widthInCard"
   },
   "emfDefault": {
    "ShowInHeader": "false",
@@ -7842,6 +8003,7 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
@@ -7878,6 +8040,7 @@
    "HorizontalAlign",
    "HorizontalStretch",
    "MarkNegatives",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -7906,6 +8069,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "event:Click",
    "event:OnChange",
    "event:URLProcessing"
@@ -7948,6 +8112,7 @@
    "groupVerticalAlign",
    "warningOnEditRepresentation",
    "warningOnEdit",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -7969,6 +8134,8 @@
    "footerBackColor",
    "footerPicture",
    "onMainServerUnavalableBehavior",
+   "appearanceInCard",
+   "widthInCard",
    "extInfo"
   ],
   "extOrder": [
@@ -7995,7 +8162,7 @@
   ]
  },
  "LabelField>ContextMenu": {
-  "n": 289049,
+  "n": 289245,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -8023,7 +8190,7 @@
   "extOrder": []
  },
  "LabelField>ExtendedTooltip": {
-  "n": 289049,
+  "n": 289245,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -8127,7 +8294,7 @@
   ]
  },
  "PDFDocumentField": {
-  "n": 221,
+  "n": 404,
   "xsi": "form:FormField",
   "type": "PDFDocumentField",
   "ext": "form:PDFDocumentFieldExtInfo",
@@ -8174,7 +8341,15 @@
    "MaxWidth": "ext:maxWidth",
    "MinWidth": "ext:minWidth",
    "MaxHeight": "ext:maxHeight",
-   "Output": "ext:output"
+   "Output": "ext:output",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "CommandSet": "ExcludedCommand=ConvertToGrayScale;ExcludedCommand=RotateClockwise;ExcludedComma…",
@@ -8288,12 +8463,17 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "BorderColor",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "CommandSet",
    "DataPath",
    "DefaultItem",
@@ -8314,6 +8494,7 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -8323,6 +8504,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "Title",
    "TitleBackColor",
@@ -8339,7 +8521,8 @@
    "Visible",
    "WarningOnEdit",
    "WarningOnEditRepresentation",
-   "Width"
+   "Width",
+   "WidthInCard"
   ],
   "injectExt": {
    "ext:autoMaxWidth": [
@@ -8397,6 +8580,7 @@
    "verticalAlign",
    "groupHorizontalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -8412,6 +8596,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -8433,7 +8624,7 @@
   ]
  },
  "PDFDocumentField>ContextMenu": {
-  "n": 221,
+  "n": 404,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -8456,7 +8647,7 @@
   "extOrder": []
  },
  "PDFDocumentField>ExtendedTooltip": {
-  "n": 221,
+  "n": 404,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -8501,7 +8692,7 @@
   ]
  },
  "PDFDocumentField>ViewStatusAddition": {
-  "n": 221,
+  "n": 404,
   "xsi": "-",
   "type": "ViewStatusAddition",
   "ext": "form:ViewStatusAdditionExtInfo",
@@ -8547,7 +8738,7 @@
   ]
  },
  "PDFDocumentField>ViewStatusAddition>ContextMenu": {
-  "n": 221,
+  "n": 404,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -8570,7 +8761,7 @@
   "extOrder": []
  },
  "PDFDocumentField>ViewStatusAddition>ExtendedTooltip": {
-  "n": 221,
+  "n": 404,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -8615,7 +8806,7 @@
   ]
  },
  "Page": {
-  "n": 113749,
+  "n": 113862,
   "xsi": "form:FormGroup",
   "type": "Page",
   "ext": "form:PageGroupExtInfo",
@@ -8649,7 +8840,8 @@
    "Shortcut": "item:shortcut",
    "ChildrenAlign": "ext:childrenAlign",
    "GroupVerticalAlign": "item:groupVerticalAlign",
-   "GroupHorizontalAlign": "item:groupHorizontalAlign"
+   "GroupHorizontalAlign": "item:groupHorizontalAlign",
+   "ChildItemsTitleLocation": "ext:childItemsTitleLocation"
   },
   "emfDefault": {
    "Visible": "false",
@@ -8690,6 +8882,7 @@
   },
   "seen": [
    "BackColor",
+   "ChildItemsTitleLocation",
    "ChildItemsWidth",
    "ChildrenAlign",
    "DisplayImportance",
@@ -8894,11 +9087,12 @@
    "showTitle",
    "titleDataPath",
    "backColor",
-   "scrollOnCompress"
+   "scrollOnCompress",
+   "childItemsTitleLocation"
   ]
  },
  "Page>ExtendedTooltip": {
-  "n": 113749,
+  "n": 113862,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -8968,7 +9162,7 @@
   ]
  },
  "Pages": {
-  "n": 45266,
+  "n": 45332,
   "xsi": "form:FormGroup",
   "type": "Pages",
   "ext": "form:PagesGroupExtInfo",
@@ -9104,7 +9298,7 @@
   ]
  },
  "Pages>ExtendedTooltip": {
-  "n": 45266,
+  "n": 45332,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -9190,7 +9384,7 @@
   "extOrder": []
  },
  "PictureDecoration": {
-  "n": 72389,
+  "n": 72489,
   "xsi": "form:Decoration",
   "type": "-",
   "ext": "form:PictureDecorationExtInfo",
@@ -9380,7 +9574,7 @@
   ]
  },
  "PictureDecoration>ContextMenu": {
-  "n": 72389,
+  "n": 72489,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -9404,7 +9598,7 @@
   "extOrder": []
  },
  "PictureDecoration>ExtendedTooltip": {
-  "n": 72389,
+  "n": 72489,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -9511,7 +9705,7 @@
   ]
  },
  "PictureField": {
-  "n": 21480,
+  "n": 21688,
   "xsi": "form:FormField",
   "type": "PictureField",
   "ext": "form:ImageFieldExtInfo",
@@ -9581,7 +9775,8 @@
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
    "MinWidth": "ext:minWidth",
    "ImageScale": "ext:imageScale",
-   "EnableStartDrag": "ext:enableStartDrag"
+   "EnableStartDrag": "ext:enableStartDrag",
+   "MarkRequiredComplete": "item:markRequiredComplete"
   },
   "emfDefault": {
    "FileDragMode": "AsFile",
@@ -9741,6 +9936,7 @@
    "HorizontalStretch",
    "Hyperlink",
    "ImageScale",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -9828,6 +10024,7 @@
    "warningOnEditRepresentation",
    "warningOnEdit",
    "verticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -9882,7 +10079,7 @@
   ]
  },
  "PictureField>ContextMenu": {
-  "n": 21480,
+  "n": 21688,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -9910,7 +10107,7 @@
   "extOrder": []
  },
  "PictureField>ExtendedTooltip": {
-  "n": 21480,
+  "n": 21688,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -9987,7 +10184,7 @@
   ]
  },
  "Popup": {
-  "n": 142140,
+  "n": 142221,
   "xsi": "form:FormGroup",
   "type": "Popup",
   "ext": "form:PopupGroupExtInfo",
@@ -10162,7 +10359,7 @@
   ]
  },
  "Popup>ExtendedTooltip": {
-  "n": 142140,
+  "n": 142221,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -10207,7 +10404,7 @@
   ]
  },
  "ProgressBarField": {
-  "n": 810,
+  "n": 992,
   "xsi": "form:FormField",
   "type": "ProgressBarField",
   "ext": "form:ProgressBarFieldExtInfo",
@@ -10258,7 +10455,15 @@
    "MaxHeight": "ext:maxHeight",
    "VerticalStretch": "ext:verticalStretch",
    "MinValue": "ext:minValue",
-   "Orientation": "ext:orientation"
+   "Orientation": "ext:orientation",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "Visible": "false",
@@ -10358,12 +10563,17 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "BorderColor",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "DataPath",
    "DefaultItem",
    "DisplayImportance",
@@ -10383,6 +10593,7 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxValue",
    "MaxWidth",
@@ -10396,6 +10607,7 @@
    "ShowInFooter",
    "ShowInHeader",
    "ShowPercent",
+   "ShowTitleInCard",
    "SkipOnInput",
    "Title",
    "TitleBackColor",
@@ -10411,7 +10623,8 @@
    "Visible",
    "WarningOnEdit",
    "WarningOnEditRepresentation",
-   "Width"
+   "Width",
+   "WidthInCard"
   ],
   "injectExt": {
    "ext:width": [
@@ -10462,6 +10675,7 @@
    "horizontalAlign",
    "verticalAlign",
    "groupHorizontalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -10477,6 +10691,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -10498,7 +10719,7 @@
   ]
  },
  "ProgressBarField>ContextMenu": {
-  "n": 810,
+  "n": 992,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -10521,7 +10742,7 @@
   "extOrder": []
  },
  "ProgressBarField>ExtendedTooltip": {
-  "n": 810,
+  "n": 992,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -10576,7 +10797,7 @@
   ]
  },
  "RadioButtonField": {
-  "n": 21336,
+  "n": 21522,
   "xsi": "form:FormField",
   "type": "RadioButtonField",
   "ext": "form:RadioButtonsFieldExtInfo",
@@ -10632,7 +10853,13 @@
    "CellHyperlink": "item:cellHyperlink",
    "AutoCellHeight": "item:autoCellHeight",
    "HeaderHorizontalAlign": "item:headerHorizontalAlign",
-   "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior"
+   "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard"
   },
   "emfDefault": {
    "Visible": "false",
@@ -10641,7 +10868,8 @@
    "AutoEditMode": "true",
    "ShowInHeader": "false",
    "HeaderHorizontalAlign": "Auto",
-   "ShowInFooter": "false"
+   "ShowInFooter": "false",
+   "Orientation": "Horizontal"
   },
   "inject": {
    "item:visible": {
@@ -10700,12 +10928,16 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoWidthInTable",
    "BackColor",
    "BorderColor",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "ChoiceList",
    "ColumnsCount",
    "DataPath",
@@ -10739,6 +10971,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "TextColor",
    "Title",
@@ -10755,6 +10988,7 @@
    "Visible",
    "WarningOnEdit",
    "WarningOnEditRepresentation",
+   "WidthInCard",
    "event:OnChange"
   ],
   "injectExt": {
@@ -10833,6 +11067,12 @@
    "footerFont",
    "footerPicture",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
    "extInfo"
   ],
   "extOrder": [
@@ -10848,12 +11088,12 @@
    "textColor",
    "horizontalStretch",
    "borderColor",
-   "orientation",
-   "backColor"
+   "backColor",
+   "orientation"
   ]
  },
  "RadioButtonField>ContextMenu": {
-  "n": 21336,
+  "n": 21522,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -10877,7 +11117,7 @@
   "extOrder": []
  },
  "RadioButtonField>ExtendedTooltip": {
-  "n": 21336,
+  "n": 21522,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -11287,7 +11527,7 @@
   ]
  },
  "SpreadSheetDocumentField": {
-  "n": 14787,
+  "n": 15000,
   "xsi": "form:FormField",
   "type": "SpreadsheetDocumentField",
   "ext": "form:SpreadSheetDocFieldExtInfo",
@@ -11360,6 +11600,15 @@
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
    "MinWidth": "ext:minWidth",
    "BlackAndWhiteView": "ext:blackAndWhiteView",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable",
+   "SpreadsheetDocumentMultipleSelectionPanelViewMode": "ext:spreadsheetDocumentMultipleSelectionPanelViewMode",
    "event:b7646583-04d3-4905-8f04-8985914bd1b7": "item"
   },
   "emfDefault": {
@@ -11518,14 +11767,19 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "BlackAndWhiteView",
    "BorderColor",
    "CellActionsButtonViewMode",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "CommandSet",
    "DataPath",
    "DefaultItem",
@@ -11551,6 +11805,7 @@
    "HorizontalAlign",
    "HorizontalScrollBar",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -11568,7 +11823,9 @@
    "ShowInFooter",
    "ShowInHeader",
    "ShowRowAndColumnNames",
+   "ShowTitleInCard",
    "SkipOnInput",
+   "SpreadsheetDocumentMultipleSelectionPanelViewMode",
    "Title",
    "TitleBackColor",
    "TitleFont",
@@ -11586,6 +11843,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "event:AdditionalDetailProcessing",
    "event:BeforePrint",
    "event:BeforeWrite",
@@ -11676,6 +11934,7 @@
    "warningOnEditRepresentation",
    "horizontalAlign",
    "verticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -11691,6 +11950,13 @@
    "footerFont",
    "footerPicture",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -11710,6 +11976,7 @@
    "showRowAndColumnNames",
    "pointerType",
    "cellActionsButtonViewMode",
+   "spreadsheetDocumentMultipleSelectionPanelViewMode",
    "verticalScrollBar",
    "horizontalScrollBar",
    "protection",
@@ -11726,7 +11993,7 @@
   ]
  },
  "SpreadSheetDocumentField>ContextMenu": {
-  "n": 14787,
+  "n": 15000,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -11754,7 +12021,7 @@
   "extOrder": []
  },
  "SpreadSheetDocumentField>ExtendedTooltip": {
-  "n": 14787,
+  "n": 15000,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -11803,7 +12070,7 @@
   ]
  },
  "Table": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "form:Table",
   "type": "-",
   "ext": "-",
@@ -11930,8 +12197,13 @@
    "MarkRequiredComplete": "item:markRequiredComplete",
    "event:URLGetProcessing": "ext",
    "event:URLListGetProcessing": "ext",
+   "IconSaveColorsKey": "item:iconSaveColorsKey",
+   "ShapeSaveColorsKey": "item:shapeSaveColorsKey",
    "MinWidth": "item:minWidth",
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
+   "SaveColors": "item:saveColors",
+   "MaxCardHeight": "item:maxCardHeight",
+   "CardBehaviorOnVerticalCompression": "item:cardBehaviorOnVerticalCompression",
    "event:97365900-eadf-4dfd-a9aa-fbb9ecabd079": "item"
   },
   "emfDefault": {
@@ -12191,6 +12463,7 @@
    "BackColor",
    "BehaviorOnHorizontalCompression",
    "BorderColor",
+   "CardBehaviorOnVerticalCompression",
    "CellHyperlinksRepresentation",
    "ChangeRowOrder",
    "ChangeRowSet",
@@ -12222,10 +12495,12 @@
    "HorizontalLinesBWA",
    "HorizontalScrollBar",
    "HorizontalStretch",
+   "IconSaveColorsKey",
    "InitialListView",
    "InitialRowActivation",
    "InitialTreeView",
    "MarkRequiredComplete",
+   "MaxCardHeight",
    "MaxHeight",
    "MaxRowsCount",
    "MaxWidth",
@@ -12245,11 +12520,13 @@
    "RowPictureDataPath",
    "RowSelectionMode",
    "RowsPicture",
+   "SaveColors",
    "SearchControlLocation",
    "SearchOnInput",
    "SearchStringLocation",
    "SelectionMode",
    "SettingsNamedItemDetailedRepresentation",
+   "ShapeSaveColorsKey",
    "Shortcut",
    "ShowCommandBar",
    "ShowRoot",
@@ -12344,7 +12621,12 @@
     },
     "2.20/8.3.21": null,
     "2.20/8.3.24": null,
-    "2.21/8.5.1": null,
+    "2.21/8.5.1": {
+     "name": "autoRefreshPeriod",
+     "attrs": [],
+     "children": [],
+     "text": "60"
+    },
     "2.21/8.3.27": null,
     "2.20/8.2.16": null,
     "2.20/8.3.8": null,
@@ -12373,7 +12655,24 @@
     },
     "2.20/8.3.21": null,
     "2.20/8.3.24": null,
-    "2.21/8.5.1": null,
+    "2.21/8.5.1": {
+     "name": "period",
+     "attrs": [],
+     "children": [
+      {
+       "name": "startDate",
+       "attrs": [],
+       "children": [],
+       "text": "0001-01-01T00:00:00"
+      },
+      {
+       "name": "endDate",
+       "attrs": [],
+       "children": [],
+       "text": "0001-01-01T00:00:00"
+      }
+     ]
+    },
     "2.21/8.3.27": null,
     "2.20/8.2.16": null,
     "2.20/8.3.8": null,
@@ -12394,7 +12693,16 @@
     },
     "2.20/8.3.21": null,
     "2.20/8.3.24": null,
-    "2.21/8.5.1": null,
+    "2.21/8.5.1": {
+     "name": "topLevelParent",
+     "attrs": [
+      [
+       "xsi:type",
+       "core:UndefinedValue"
+      ]
+     ],
+     "children": []
+    },
     "2.21/8.3.27": null,
     "2.20/8.2.16": null,
     "2.20/8.3.8": null,
@@ -12411,7 +12719,12 @@
     },
     "2.20/8.3.21": null,
     "2.20/8.3.24": null,
-    "2.21/8.5.1": null,
+    "2.21/8.5.1": {
+     "name": "showRoot",
+     "attrs": [],
+     "children": [],
+     "text": "true"
+    },
     "2.21/8.3.27": null,
     "2.20/8.2.16": null,
     "2.20/8.3.8": null,
@@ -12428,7 +12741,12 @@
     },
     "2.20/8.3.21": null,
     "2.20/8.3.24": null,
-    "2.21/8.5.1": null,
+    "2.21/8.5.1": {
+     "name": "allowGettingCurrentRowURL",
+     "attrs": [],
+     "children": [],
+     "text": "true"
+    },
     "2.21/8.3.27": null,
     "2.20/8.2.16": null,
     "2.20/8.3.8": null,
@@ -12600,6 +12918,10 @@
    "refreshRequest",
    "currentRowUse",
    "behaviorOnHorizontalCompression",
+   "iconSaveColorsKey",
+   "shapeSaveColorsKey",
+   "saveColors",
+   "cardBehaviorOnVerticalCompression",
    "autoMaxCardHeight",
    "rowFilter",
    "viewMode",
@@ -12608,7 +12930,8 @@
    "mobileDeviceTableType",
    "extInfo",
    "showCommandBarNeedDereferenced",
-   "onMainServerUnavalableBehavior"
+   "onMainServerUnavalableBehavior",
+   "maxCardHeight"
   ],
   "extOrder": [
    "handlers",
@@ -12626,7 +12949,7 @@
   ]
  },
  "Table>AutoCommandBar": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -12668,7 +12991,7 @@
   "extOrder": []
  },
  "Table>ContextMenu": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -12696,7 +13019,7 @@
   "extOrder": []
  },
  "Table>ExtendedTooltip": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -12792,7 +13115,7 @@
   ]
  },
  "Table>SearchControlAddition": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "SearchControlAddition",
   "ext": "form:SearchControlAdditionExtInfo",
@@ -12849,7 +13172,7 @@
   ]
  },
  "Table>SearchControlAddition>ContextMenu": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -12872,7 +13195,7 @@
   "extOrder": []
  },
  "Table>SearchControlAddition>ExtendedTooltip": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -12923,7 +13246,7 @@
   ]
  },
  "Table>SearchStringAddition": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "-",
   "ext": "form:SearchStringAdditionExtInfo",
@@ -12991,7 +13314,7 @@
   ]
  },
  "Table>SearchStringAddition>ContextMenu": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -13014,7 +13337,7 @@
   "extOrder": []
  },
  "Table>SearchStringAddition>ExtendedTooltip": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -13065,7 +13388,7 @@
   ]
  },
  "Table>ViewStatusAddition": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "ViewStatusAddition",
   "ext": "form:ViewStatusAdditionExtInfo",
@@ -13128,7 +13451,7 @@
   ]
  },
  "Table>ViewStatusAddition>ContextMenu": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -13155,7 +13478,7 @@
   "extOrder": []
  },
  "Table>ViewStatusAddition>ExtendedTooltip": {
-  "n": 88416,
+  "n": 88687,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -13206,7 +13529,7 @@
   ]
  },
  "TextDocumentField": {
-  "n": 1308,
+  "n": 1492,
   "xsi": "form:FormField",
   "type": "TextDocumentField",
   "ext": "form:TextDocFieldExtInfo",
@@ -13256,7 +13579,15 @@
    "FooterHorizontalAlign": "item:footerHorizontalAlign",
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
    "MinWidth": "ext:minWidth",
-   "Output": "ext:output"
+   "Output": "ext:output",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "AutoMaxWidth": "false",
@@ -13357,13 +13688,18 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "BackColor",
    "BorderColor",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "DataPath",
    "DefaultItem",
    "DisplayImportance",
@@ -13384,6 +13720,7 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -13393,6 +13730,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "TextColor",
    "Title",
@@ -13410,6 +13748,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "event:OnChange"
   ],
   "injectExt": {
@@ -13462,6 +13801,7 @@
    "verticalAlign",
    "groupHorizontalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -13477,6 +13817,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -13497,7 +13844,7 @@
   ]
  },
  "TextDocumentField>ContextMenu": {
-  "n": 1308,
+  "n": 1492,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -13525,7 +13872,7 @@
   "extOrder": []
  },
  "TextDocumentField>ExtendedTooltip": {
-  "n": 1308,
+  "n": 1492,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -13582,7 +13929,7 @@
   ]
  },
  "TrackBarField": {
-  "n": 292,
+  "n": 479,
   "xsi": "form:FormField",
   "type": "TrackBarField",
   "ext": "form:TrackBarFieldExtInfo",
@@ -13636,7 +13983,15 @@
    "MinWidth": "ext:minWidth",
    "MaxHeight": "ext:maxHeight",
    "VerticalStretch": "ext:verticalStretch",
-   "Orientation": "ext:orientation"
+   "Orientation": "ext:orientation",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "HorizontalStretch": "false",
@@ -13761,12 +14116,17 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "BorderColor",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "DataPath",
    "DefaultItem",
    "DisplayImportance",
@@ -13787,6 +14147,7 @@
    "HorizontalAlign",
    "HorizontalStretch",
    "LargeStep",
+   "MarkRequiredComplete",
    "MarkingAppearance",
    "MarkingStep",
    "MaxHeight",
@@ -13800,6 +14161,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "Step",
    "Title",
@@ -13817,6 +14179,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "event:OnChange"
   ],
   "injectExt": {
@@ -13881,6 +14244,7 @@
    "verticalAlign",
    "groupHorizontalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -13896,6 +14260,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -13919,7 +14290,7 @@
   ]
  },
  "TrackBarField>ContextMenu": {
-  "n": 292,
+  "n": 479,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -13942,7 +14313,7 @@
   "extOrder": []
  },
  "TrackBarField>ExtendedTooltip": {
-  "n": 292,
+  "n": 479,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -13995,7 +14366,7 @@
   ]
  },
  "UsualGroup": {
-  "n": 580023,
+  "n": 580179,
   "xsi": "form:FormGroup",
   "type": "UsualGroup",
   "ext": "form:UsualGroupExtInfo",
@@ -14044,7 +14415,8 @@
    "BackPictureEffect": "ext:backPictureEffect",
    "CollapsedRepresentationItem": "ext:collapsedRepresentationItem",
    "CardRepresentationType": "ext:cardRepresentationType",
-   "ChildItemsTitleLocation": "ext:childItemsTitleLocation"
+   "ChildItemsTitleLocation": "ext:childItemsTitleLocation",
+   "BackPicture": "ext:backPicture"
   },
   "emfDefault": {
    "Behavior": "Usual",
@@ -14117,6 +14489,7 @@
   "seen": [
    "AssociatedTableElementId",
    "BackColor",
+   "BackPicture",
    "BackPictureEffect",
    "Behavior",
    "CardRepresentationType",
@@ -14430,6 +14803,7 @@
    "backColor",
    "backPictureEffect",
    "cardRepresentationType",
+   "backPicture",
    "throughAlign",
    "hiddenStateTitleBackColor",
    "currentRowUse",
@@ -14438,7 +14812,7 @@
   ]
  },
  "UsualGroup>ExtendedTooltip": {
-  "n": 580023,
+  "n": 580179,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -14622,7 +14996,7 @@
   "extOrder": []
  },
  "PlannerField": {
-  "n": 168,
+  "n": 344,
   "xsi": "form:FormField",
   "type": "PlannerField",
   "ext": "form:PlannerFieldExtInfo",
@@ -14683,6 +15057,14 @@
    "FooterHorizontalAlign": "item:footerHorizontalAlign",
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
    "WrappedTimeScaleHeaderHyperlink": "ext:wrappedTimeScaleHeaderHyperlink",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable",
    "event:InsideDragCheck": "ext",
    "event:WrappedTimeScaleHeaderClick": "ext",
    "event:PlannerActionClick": "ext"
@@ -14785,9 +15167,14 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
+   "AutoWidthInTable",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "CommandSet",
    "DataPath",
    "DefaultItem",
@@ -14811,11 +15198,13 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "OnMainServerUnavalableBehavior",
    "ReadOnly",
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "TimeScaleItemHyperlink",
    "Title",
@@ -14833,6 +15222,7 @@
    "WarningOnEdit",
    "WarningOnEditRepresentation",
    "Width",
+   "WidthInCard",
    "WrappedTimeScaleHeaderHyperlink",
    "event:42e99a57-7fb6-4457-a5c9-7087fb362737",
    "event:BeforeCreate",
@@ -14903,6 +15293,7 @@
    "verticalAlign",
    "groupHorizontalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -14918,6 +15309,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -14936,7 +15334,7 @@
   ]
  },
  "PlannerField>ContextMenu": {
-  "n": 168,
+  "n": 344,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -14964,7 +15362,7 @@
   "extOrder": []
  },
  "PlannerField>ExtendedTooltip": {
-  "n": 168,
+  "n": 344,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -15345,7 +15743,7 @@
   "extOrder": []
  },
  "DendrogramField": {
-  "n": 135,
+  "n": 301,
   "xsi": "form:FormField",
   "type": "DendrogramField",
   "ext": "form:DendrogramFieldExtInfo",
@@ -15389,7 +15787,15 @@
    "OnMainServerUnavalableBehavior": "item:onMainServerUnavalableBehavior",
    "MaxWidth": "ext:maxWidth",
    "MinWidth": "ext:minWidth",
-   "MaxHeight": "ext:maxHeight"
+   "MaxHeight": "ext:maxHeight",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "Visible": "false",
@@ -15400,7 +15806,8 @@
    "AutoMaxWidth": "false",
    "AutoMaxHeight": "false",
    "HorizontalStretch": "false",
-   "VerticalStretch": "false"
+   "VerticalStretch": "false",
+   "AutoEditMode": "true"
   },
   "inject": {
    "item:visible": {
@@ -15489,10 +15896,16 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
+   "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "DataPath",
    "DefaultItem",
    "DisplayImportance",
@@ -15512,6 +15925,7 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -15520,6 +15934,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "Title",
    "TitleBackColor",
@@ -15535,7 +15950,8 @@
    "Visible",
    "WarningOnEdit",
    "WarningOnEditRepresentation",
-   "Width"
+   "Width",
+   "WidthInCard"
   ],
   "injectExt": {
    "ext:autoMaxWidth": [
@@ -15586,6 +16002,7 @@
    "verticalAlign",
    "groupHorizontalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -15601,6 +16018,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -15616,7 +16040,7 @@
   ]
  },
  "DendrogramField>ContextMenu": {
-  "n": 135,
+  "n": 301,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -15639,7 +16063,7 @@
   "extOrder": []
  },
  "DendrogramField>ExtendedTooltip": {
-  "n": 135,
+  "n": 301,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -15684,7 +16108,7 @@
   ]
  },
  "GeographicalSchemaField": {
-  "n": 143,
+  "n": 316,
   "xsi": "form:FormField",
   "type": "GeographicalSchemaField",
   "ext": "form:GeographicalMapFieldExtInfo",
@@ -15730,7 +16154,15 @@
    "MinWidth": "ext:minWidth",
    "Height": "ext:height",
    "MaxHeight": "ext:maxHeight",
-   "Output": "ext:output"
+   "Output": "ext:output",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "AutoEditMode": "true",
@@ -15831,12 +16263,17 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
    "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "BorderColor",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "DataPath",
    "DefaultItem",
    "DisplayImportance",
@@ -15856,6 +16293,7 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -15865,6 +16303,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "Title",
    "TitleBackColor",
@@ -15880,7 +16319,8 @@
    "Visible",
    "WarningOnEdit",
    "WarningOnEditRepresentation",
-   "Width"
+   "Width",
+   "WidthInCard"
   ],
   "injectExt": {
    "ext:width": [
@@ -15931,6 +16371,7 @@
    "verticalAlign",
    "groupHorizontalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -15946,6 +16387,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -15963,7 +16411,7 @@
   ]
  },
  "GeographicalSchemaField>ContextMenu": {
-  "n": 143,
+  "n": 316,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -15986,7 +16434,7 @@
   "extOrder": []
  },
  "GeographicalSchemaField>ExtendedTooltip": {
-  "n": 143,
+  "n": 316,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",
@@ -16175,7 +16623,7 @@
   ]
  },
  "PeriodField": {
-  "n": 145,
+  "n": 319,
   "xsi": "form:FormField",
   "type": "PeriodField",
   "ext": "form:PeriodFieldExtInfo",
@@ -16221,7 +16669,15 @@
    "MaxWidth": "ext:maxWidth",
    "MinWidth": "ext:minWidth",
    "Height": "ext:height",
-   "MaxHeight": "ext:maxHeight"
+   "MaxHeight": "ext:maxHeight",
+   "CellHyperlinkRepresentation": "item:cellHyperlinkRepresentation",
+   "CellHyperlinkDisplayVariant": "item:cellHyperlinkDisplayVariant",
+   "MarkRequiredComplete": "item:markRequiredComplete",
+   "CellMark": "item:cellMark",
+   "AppearanceInCard": "item:appearanceInCard",
+   "ShowTitleInCard": "item:showTitleInCard",
+   "WidthInCard": "item:widthInCard",
+   "AutoWidthInTable": "item:autoWidthInTable"
   },
   "emfDefault": {
    "Visible": "false",
@@ -16232,7 +16688,8 @@
    "AutoMaxWidth": "false",
    "AutoMaxHeight": "false",
    "HorizontalStretch": "false",
-   "VerticalStretch": "false"
+   "VerticalStretch": "false",
+   "AutoEditMode": "true"
   },
   "inject": {
    "item:visible": {
@@ -16332,11 +16789,17 @@
    }
   },
   "seen": [
+   "AppearanceInCard",
    "AutoCellHeight",
+   "AutoEditMode",
    "AutoMaxHeight",
    "AutoMaxWidth",
+   "AutoWidthInTable",
    "BorderColor",
    "CellHyperlink",
+   "CellHyperlinkDisplayVariant",
+   "CellHyperlinkRepresentation",
+   "CellMark",
    "DataPath",
    "DefaultItem",
    "DisplayImportance",
@@ -16357,6 +16820,7 @@
    "Height",
    "HorizontalAlign",
    "HorizontalStretch",
+   "MarkRequiredComplete",
    "MaxHeight",
    "MaxWidth",
    "MinWidth",
@@ -16365,6 +16829,7 @@
    "Shortcut",
    "ShowInFooter",
    "ShowInHeader",
+   "ShowTitleInCard",
    "SkipOnInput",
    "Title",
    "TitleBackColor",
@@ -16380,7 +16845,8 @@
    "Visible",
    "WarningOnEdit",
    "WarningOnEditRepresentation",
-   "Width"
+   "Width",
+   "WidthInCard"
   ],
   "injectExt": {
    "ext:autoMaxWidth": [
@@ -16428,6 +16894,7 @@
    "verticalAlign",
    "groupHorizontalAlign",
    "groupVerticalAlign",
+   "markRequiredComplete",
    "editMode",
    "fixingInTable",
    "cellHyperlink",
@@ -16443,6 +16910,13 @@
    "footerPicture",
    "footerHorizontalAlign",
    "onMainServerUnavalableBehavior",
+   "cellHyperlinkRepresentation",
+   "cellHyperlinkDisplayVariant",
+   "cellMark",
+   "appearanceInCard",
+   "showTitleInCard",
+   "widthInCard",
+   "autoWidthInTable",
    "extInfo"
   ],
   "extOrder": [
@@ -16461,7 +16935,7 @@
   ]
  },
  "PeriodField>ContextMenu": {
-  "n": 145,
+  "n": 319,
   "xsi": "-",
   "type": "-",
   "ext": "-",
@@ -16484,7 +16958,7 @@
   "extOrder": []
  },
  "PeriodField>ExtendedTooltip": {
-  "n": 145,
+  "n": 319,
   "xsi": "-",
   "type": "Label",
   "ext": "form:LabelDecorationExtInfo",

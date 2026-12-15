@@ -9,7 +9,7 @@ import { kids, kid, attrOf, lc, shapeOf, valueKey, recordProps, featureOf, VALUE
 import { uiValue, colorDef } from './ui-values.mjs';
 import { warn } from './warn.mjs';
 import { borrowedRank } from './order-borrow.mjs';
-import { adopted, baseObjectId, EXT_NS, EXT_SKIP, extFeature, extStateKey, isExtType, propertyStates, TYPE_PROPS } from './mdo-ext.mjs';
+import { adopted, baseObjectId, EXT_NS, EXT_SKIP, extFeature, extStateKey, hasNoPart, isExtType, isV85Extension, propertyStates, TYPE_PROPS, V85 } from './mdo-ext.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let schema = null;
@@ -191,7 +191,8 @@ function convertProp(ctxKey, p, state) {
   const x = p.el;
   const def = schema?.[ctxKey]?.defaults?.[p.local];
   const vk = valueKey(x);
-  if (def !== undefined && def === vk) return [];
+  // The owner's TransformValues is a value, not the default of the other standard attributes (record()).
+  if (def !== undefined && def === vk && !(ctxKey === '@StandardAttributes' && p.local === 'TypeReductionMode')) return [];
   // No default learned here: contexts of the same kind (a catalog's, a document's attribute) agreeing on one
   // decide, as a guess (Диаграммы 8.3.8: DataHistory DontUse of a characteristic types attribute).
   if (def === undefined && schema?.[ctxKey]?.xmlOrder?.includes(p.local) && siblingDefault(ctxKey, p.local) === vk) {
@@ -322,13 +323,23 @@ const RECORD_TYPE = { '@Picture': 'core:PictureRef' };
 
 /** `info`: the InternalInfo of the object whose Properties `x` are (property states of a borrowed object). */
 function record(ctxKey, f, x, state, extra = [], info = null, inAdopted = false) {
-  const props = propsOf(x);
+  let props = propsOf(x);
+  // EDT keeps the reduction mode of one standard attribute, the owner (Deny left out), and drops every other.
+  if (ctxKey === '@StandardAttributes') {
+    const owner = props.some((p) => p.attr && p.local === 'name' && p.value === 'Owner');
+    props = props.filter((p) => p.local !== 'TypeReductionMode' || (owner && p.el.text !== 'Deny'));
+  }
   const attrs = RECORD_TYPE[ctxKey] ? [['xsi:type', RECORD_TYPE[ctxKey]]] : [];
   if (attrs.length) state.xsi = true;
   if (adopted(props)) {
     const dropped = new Set(schema?.[ctxKey]?.ext?.dropped || []);
     const nodes = props.filter((p) => !isExtType(p) && p.local !== 'ExtendedConfigurationObject' && !dropped.has(p.local))
-      .flatMap((p) => convertProp(ctxKey, p, state));
+      // 8.5 marks the balance of an accounting register's resource nowhere and leaves the value out (states stand).
+      .filter((p) => !(state.root && isV85Extension(state.root) && schema?.[ctxKey]?.ext?.state?.[p.local + V85] === '-' && schema[ctxKey].ext.state[p.local] !== '-'
+        && !propertyStates(info).some((x) => x.property === p.local)))
+      // A borrowed subscription without a source keeps the empty list; so does one whose source the extension adds to: EDT has
+      // no place for the added types (its block says Extended), they stay in the kept dump.
+      .flatMap((p) => (ctxKey === 'EventSubscription' && p.local === 'Source' && (!p.el.children.length || addedSource(p)) ? [el('source')] : convertProp(ctxKey, p, state)));
     const id = baseObjectId(props);
     if (id) attrs.push(['extendedConfigurationObject', id]);
     return el(f, attrs, afterExtension(ctxKey, ordered(ctxKey, [...nodes, extensionNode(ctxKey, props, info, state, 'ext', extra), ...extra], nodes.length)));
@@ -347,25 +358,22 @@ function record(ctxKey, f, x, state, extra = [], info = null, inAdopted = false)
   return el(f, attrs, afterExtension(ctxKey, ordered(ctxKey, [...nodes, ...(own?.children.length ? [own] : []), ...extra], nodes.length)));
 }
 
-/**
- * <type> of a borrowed object -> <typeExtension>: its types, Checked, or Extended when the extension adds them. An
- * xr:ExtendedProperty with a CheckValue lists the checked types too, before the added ones (EDT keeps a type in both
- * values twice); the qualifiers, written in both values, once.
- */
-function typeExtension(f, x) {
-  const extended = attrOf(x, 'type') === 'xr:ExtendedProperty';
-  const parts = extended ? [[kid(x, 'CheckValue'), 'Checked'], [kid(x, 'ExtendValue'), 'Extended']].filter(([v]) => v) : [[x, 'Checked']];
-  if (!parts.length) parts.push([{ children: [] }, 'Extended']);
-  const types = [], quals = [], seen = new Set();
-  for (const [src, state] of parts) {
-    const [t] = convertType(f, src);
-    for (const c of t.children) {
-      if (c.name === 'types') types.push(el('types', [], [el('state', [], [], state), el('type', [], [], c.text)]));
-      else if (!seen.has(c.name)) { seen.add(c.name); quals.push(c); }
-    }
-  }
-  const [t] = convertType(f, parts[0][0]);
-  t.children = [...types, ...quals];
+const addedSource = (p) => p.local === 'Source' && !!p.el && attrOf(p.el, 'type') === 'xr:ExtendedProperty';
+/** The values of a type in several states, in the order EDT keeps their types. */
+const TYPE_STATES = [['CheckValue', 'Checked'], ['ExtendValue', 'Extended'], ['NotifyValue', 'Notify']];
+/** The qualifiers of one type description stand in this order, whichever state brought them (EDT import of an extended attribute). */
+const QUALIFIERS = ['NumberQualifiers', 'StringQualifiers', 'DateQualifiers', 'BinaryDataQualifiers'];
+/** <type> of a borrowed object -> <typeExtension>: its types, each with its state (checked, added, watched), and the qualifiers. */
+function typeExtension(f, x, stated) {
+  const several = attrOf(x, 'type') === 'xr:ExtendedProperty';
+  const values = several ? TYPE_STATES.map(([v, s]) => [kid(x, v), s]).filter(([v]) => v) : [[x, stated === 'Notify' ? 'Notify' : 'Checked']];
+  const isType = (c) => !/Qualifiers$/.test(c.local);
+  const states = values.flatMap(([v, s]) => kids(v).filter(isType).map(() => s));
+  const qualifiers = new Map(values.flatMap(([v]) => kids(v).filter((c) => !isType(c)).map((c) => [c.local, c])));
+  // As a type description; the qualifiers as in <type>.
+  const [t] = convertType(f, several ? { children: [...values.flatMap(([v]) => kids(v).filter(isType)), ...[...qualifiers.values()].sort((a, b) => QUALIFIERS.indexOf(a.local) - QUALIFIERS.indexOf(b.local))] } : x);
+  let i = 0;
+  t.children = t.children.map((c) => (c.name !== 'types' ? c : el('types', [], [el('state', [], [], states[i++] ?? 'Checked'), el('type', [], [], c.text)])));
   return t;
 }
 
@@ -461,42 +469,48 @@ export function extensionNode(ctxKey, props, info, state, which = 'ext', extra =
   const e = schema?.[ctxKey]?.[which] ?? siblingExt(ctxKey, which);
   if (!e) warn('guess', 'mdo-ext-unseen-context', `${ctxKey}: properties written as Checked`);
   const learned = e?.state || {};
+  const v85 = state.root && isV85Extension(state.root);
+  const standing = (k) => (v85 ? learned[k + V85] ?? learned[k] : learned[k] ?? learned[k + V85]);
+  const stated = new Map(propertyStates(info).map((x) => [x.property, x.state]));
   const nodes = [];
   for (const p of props) {
     if (EXT_SKIP.has(p.local)) continue;
     // The block's spelling of the feature (tooltip for ToolTip), as learned.
     const f0 = extFeature(ctxKey, p);
     const f = (e?.order || []).find((n) => n.toLowerCase() === f0.toLowerCase()) ?? blockSpelling(f0);
-    if (isExtType(p) && which === 'ext') { nodes.push(typeExtension(f, p.el)); continue; }
+    if (isExtType(p) && which === 'ext') { nodes.push(typeExtension(f, p.el, stated.get(p.local))); continue; }
     // An empty property whose empty form is unseen adds nothing: no state, not the filled one's (a subsystem's empty
     // Content, РасширениеКонфигурации of AT).
     const sk = extStateKey(p);
     // An empty numerator is a reference left unset: Checked as any other (РасширениеКонфигурации of AT, 2 of 2).
-    let s = learned[sk] ?? (sk.endsWith('=') && e && p.local !== 'Numerator' && (learned[p.local] === 'Extended' || learned[p.local] === undefined) ? '-' : learned[p.local]);
+    let s = standing(sk) ?? (sk.endsWith('=') && e && p.local !== 'Numerator' && (standing(p.local) === 'Extended' || standing(p.local) === undefined) ? '-' : standing(p.local));
     // A filled synonym the context never had: the extension renames the object, Extended (РасширениеКонфигурации of AT).
     if (s === undefined && p.local === 'Synonym') s = 'Extended';
     // The 8.5 captions of an extension's configuration carry no state (УНФ 8.5, the only 8.5 extension seen).
     if (s === undefined && ctxKey === 'Configuration' && (p.local === 'Caption' || p.local === 'ShortCaption')) s = '-';
     // A filled information text has the state of an empty one, as Synonym, Vendor and Version (ESD of конфигурация В).
-    if (s === undefined && ctxKey === 'Configuration' && INFO_TEXTS.has(p.local)) s = learned[`${p.local}=`];
+    if (s === undefined && ctxKey === 'Configuration' && INFO_TEXTS.has(p.local)) s = standing(`${p.local}=`);
     // An own child's block lists only what the extension changes (synonym, tooltip, choice form): an unseen one has none.
     // A filled property of an own child whose empty form is learned changes like its synonym: Extended (VKDoc of AT: a tooltip).
-    if (s === undefined && which === 'ownExt' && learned[`${p.local}=`] !== undefined && extStateKey(p) !== `${p.local}=`) s = learned.Synonym ?? 'Extended';
+    if (s === undefined && which === 'ownExt' && standing(`${p.local}=`) !== undefined && extStateKey(p) !== `${p.local}=`) s = standing('Synonym') ?? 'Extended';
     if (s === undefined) { s = which === 'ownExt' ? '-' : 'Checked'; if (e) warn('guess', 'mdo-ext-unseen-property', `${ctxKey} ${p.local}: ${s}`); }
     // A default form the extension has (its own or a borrowed one) is Extended; one only the base has stays Checked
     // (РасширениеКонфигурации of AT).
     if (s === 'Checked' && /^Default\w*Form$/.test(p.local) && state.root && formInExtension(state, p.el?.text)) s = 'Extended';
-    // A state the dump gives the property itself (Notify: the extension is told of the base object's change, VKDoc of AT).
-    if (s === 'Checked' && propertyStates(info).some((x) => x.property === p.local && x.state === 'Notify')) s = 'Notify';
+    // A state the dump gives the property itself stands (Notify: the extension is told of the base object's change);
+    // the configuration's own properties keep the usual one.
+    if (addedSource(p)) s = 'Extended';
+    else if (stated.has(p.local)) s = learned[`#${p.local}:${stated.get(p.local)}`] ?? (ctxKey === 'Configuration' ? s : stated.get(p.local));
     if (s === '-') continue;
     if (s === '<>') { warn('guess', 'mdo-ext-structured-state', `${ctxKey} ${p.local}: left out`); continue; }
     nodes.push(el(f, [], [], s));
   }
   for (const { property, state: xs } of propertyStates(info)) {
-    if (TYPE_PROPS.has(property)) continue;
-    const l = learned[`#${property}`];
+    if (TYPE_PROPS.has(property) || props.some((p) => p.local === property)) continue;
+    if (ctxKey === 'Configuration' && state.root && hasNoPart(state.root, property)) continue;
+    const own = learned[`#${property}:${xs}`], l = own !== undefined ? `${xs}=>${own}` : learned[`#${property}`];
     // EDT keeps no state of the ordinary application module (YAxUnit of конфигурация В: Extended in the dump, none in EDT).
-    let s = l ? l.slice(l.indexOf('=>') + 2) : ctxKey === 'Configuration' && property === 'OrdinaryApplicationModule' ? '-' : xs;
+    let s = own === undefined && xs === 'Notify' ? xs : l ? l.slice(l.indexOf('=>') + 2) : ctxKey === 'Configuration' && property === 'OrdinaryApplicationModule' ? '-' : xs;
     // The command interface of an extension's configuration is Extended when the dump has it (Ext/CommandInterface.xml:
     // ПодсистемыКлиента of конфигурация Г, ОбменИМ of конфигурация Б, 2 of 2); the state alone gives none. So is the main section's
     // (Ext/MainSectionCommandInterface.xml: ke of AT, 1 of 1).
@@ -509,13 +523,9 @@ export function extensionNode(ctxKey, props, info, state, which = 'ext', extra =
   if (extra.some((n) => n.name === 'predefined') && !nodes.some((n) => n.name === 'predefined')) nodes.push(el('predefined', [], [], 'Extended'));
   // A type the dump leaves out of a borrowed object (a command without a parameter type) is still an empty list.
   for (const f of e?.always || []) if (f.endsWith('Extension') && !nodes.some((n) => n.name === f)) nodes.push(el(f));
-  // A state the block always has even when the dump lists none (a role's rights: Extended, оз_ОтчетыЗакупок of конфигурация В).
-  // Only a role's rights: other parts (a module, a form) are Extended when the dump has them, not always.
-  for (const f of ctxKey === 'Role' ? e?.always || [] : []) {
-    const l = learned[`#${f.charAt(0).toUpperCase()}${f.slice(1)}`];
-    const s = l?.slice(l.indexOf('=>') + 2);
-    if (s && s !== '-' && s !== '<>' && !nodes.some((n) => n.name === f)) nodes.push(el(f, [], [], s));
-  }
+  // The rights of a borrowed role are Extended when the dump has them, named in the states or not (оз_ОтчетыЗакупок of конфигурация В).
+  if (ctxKey === 'Role' && state.root && !nodes.some((n) => n.name === 'rights')
+    && fs.existsSync(path.join(state.root, ...state.objRel.split('/'), 'Ext', 'Rights.xml'))) nodes.push(el('rights', [], [], 'Extended'));
   const rank = new Map((e?.order || []).map((n, i) => [n, i]));
   // An unseen feature follows the feature that precedes it in another learned block (tooltip after synonym, VKDoc of AT).
   for (const n of nodes) {
@@ -540,7 +550,7 @@ export function extensionNode(ctxKey, props, info, state, which = 'ext', extra =
 const CATEGORY = {
   TabularSection: 'objectType', TabularSectionRow: 'rowType', RoutePointRef: 'routePointRef',
   ExtDimensionTypes: 'extDimensionTypes', ExtDimensionTypesRow: 'extDimensionTypesRow',
-  Characteristic: 'containerType', DefinedType: 'containerType',
+  Characteristic: 'containerType', DefinedType: 'containerType', DimensionTables: 'dimensionTablesManagerType',
 };
 /** EDT writes produced types in its own feature order, not in the dump order. */
 const CATEGORY_ORDER = ['Object', 'Ref', 'Selection', 'List', 'Manager', 'RecordSet', 'RecordKey', 'Record', 'RecordManager',
@@ -549,7 +559,8 @@ const CATEGORY_ORDER = ['Object', 'Ref', 'Selection', 'List', 'Manager', 'Record
   'LeadingCalculationTypes', 'LeadingCalculationTypesRow', 'Characteristic', 'ValueManager', 'ValueKey',
   'TabularSection', 'TabularSectionRow', 'DefinedType'];
 const CATEGORY_ORDER_BY_CLASS = { Sequence: ['Record', 'Manager', 'RecordSet'], Recalculation: ['Record', 'Manager', 'RecordSet'],
-  Table: ['Ref', 'List', 'Object', 'Manager', 'RecordManager', 'RecordSet', 'Record', 'RecordKey'] };
+  Table: ['Ref', 'List', 'Object', 'Manager', 'RecordManager', 'RecordSet', 'Record', 'RecordKey'],
+  Cube: ['Manager', 'List', 'RecordManager', 'RecordSet', 'Record', 'RecordKey', 'DimensionTables'], DimensionTable: ['Ref', 'List', 'Object', 'Manager'] };
 
 function producedTypes(cls) {
   const info = kid(cls, 'InternalInfo');
@@ -606,7 +617,7 @@ function childObjects(ctxKey, cls, objRel, root, parts, state, inAdopted = false
       const d = parseXml(readFile(root, descRel).toString('utf8'));
       const dc = d.children.find((k) => attrOf(k, 'uuid')) || d.children[0];
       const nested = childObjects(`${ctxKey}.Recalculation`, dc, objRel, root, parts, state, here);
-      const node = record(`${ctxKey}.Recalculation`, 'recalculations', kid(dc, 'Properties'), state, [...producedTypes(dc), ...nested]);
+      const node = record(`${ctxKey}.Recalculation`, 'recalculations', kid(dc, 'Properties'), state, [...producedTypes(dc), ...nested], kid(dc, 'InternalInfo'), here);
       node.attrs.unshift(['uuid', attrOf(dc, 'uuid')]);
       out.push(node);
       continue;
@@ -615,6 +626,11 @@ function childObjects(ctxKey, cls, objRel, root, parts, state, inAdopted = false
     // Tables, cubes and functions of an external data source are objects of their own: the source names them.
     if (cls.local === 'ExternalDataSource' && SOURCE_PART[x.local] && !attrOf(x, 'uuid')) {
       out.push(el(SOURCE_PART[x.local], [], [], `ExternalDataSource.${nameOf(objRel)}.${x.local}.${x.text}`));
+      continue;
+    }
+    // A dimension table is an object of its own too: the cube names it.
+    if (cls.local === 'Cube' && x.local === 'DimensionTable' && !attrOf(x, 'uuid')) {
+      out.push(el('dimensionTables', [], [], `${cubeName(objRel)}.DimensionTable.${x.text}`));
       continue;
     }
     const xp = kid(x, 'Properties');
@@ -731,8 +747,11 @@ const CHILD_NAME = { 'Table.Field': 'tableFields' };
 const nameOf = (objRel) => objRel.slice(objRel.lastIndexOf('/') + 1);
 
 /** A table, cube or function of an external data source names its source: ExternalDataSources/S/Tables/T. */
+const cubeName = (objRel) => objRel.split('/').slice(1, 4).reduce((s, p, i) => (i === 1 ? `${s}.Cube` : `${s}.${p}`), 'ExternalDataSource');
+/** A dimension table names its cube: ExternalDataSources/S/Cubes/C/DimensionTables/T. */
 function parentDataSource(objRel) {
   const parts = objRel.split('/');
+  if (parts[0] === 'ExternalDataSources' && parts[4] === 'DimensionTables') return [el('parentCube', [], [], cubeName(objRel))];
   if (parts[0] !== 'ExternalDataSources' || parts.length !== 4) return [];
   return [el('parentDataSource', [], [], `ExternalDataSource.${parts[1]}`)];
 }

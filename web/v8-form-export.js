@@ -1141,12 +1141,17 @@ function renamedStandardListField(ctx, owner, field) {
                 (filterSources.get(member.toLowerCase()) || filterSources.get(localized.toLowerCase()));
             // A composition filter binds the standard name to its source, even
             // when the ordinary projection explicitly uses the localized alias.
+            if (filters && filters.has(sourceAlias)) (owner.filteredStandardFields ||= new Set()).add(standard);
             if (!item.alias || filters && filters.has(sourceAlias)) selected.add(standard);
             else renamed.set(standard, filters ? 'foreignFilter' : 'alias');
         });
         selected.forEach(function (name) { renamed.delete(name); });
     }
     return owner.renamedStandardFields.get(field);
+}
+function standardFieldFiltered(ctx, owner, field) {
+    renamedStandardListField(ctx, owner, field);
+    return !!owner.filteredStandardFields?.has(field);
 }
 function listProjection(owner) {
     if (!owner.projectedFieldCases) {
@@ -1431,6 +1436,14 @@ function legacyExtensionPicture(ctx, owner) {
     return !!(ctx.opts.ext && ctx.opts.compat > 0 && ctx.opts.compat <= 80318 && owner.manual && !owner.mainTable);
 }
 
+function projectedUnderBothNames(owner, localized) {
+    if (!owner.queryText || !localized) return false;
+    var cache = listProjection(owner), column = cache.cases.get(localized.toLowerCase());
+    if (!column || column.alias) return false;
+    if (column.source) return column.source[1].toLowerCase() === localized.toLowerCase();
+    // A column of the only source can stand without the name of its table.
+    return new RegExp('(?:^|,|[^\\p{L}\\p{N}_.])' + localized + '\\s*(?:,|$|\\s(?:ИЗ|FROM)\\s)', 'iu').test(cache.projection);
+}
 function listTilde(ctx, owner, field) {
     if (!owner || !owner.fields) return false;
     if (!owner.manual && owner.mainTable && ctx.opts.ext === false && ctx.opts.refName &&
@@ -1446,7 +1459,8 @@ function listTilde(ctx, owner, field) {
      * (КонтурЛогистика_Задачи: three lists, every field under "~" in ibcmd whatever the query; a list with ServerState keeps its
      * fields: БСП ФормаВыбораОснованияУвольнения in конфигурация Б and конфигурация Г) */
     if (owner.manual && !owner.availFields && owner.queryText && listProps(owner.rec).AutoFillAvailableFields?.[1] === '0' &&
-        !/\{\s*(?:ВЫБРАТЬ|SELECT)\b/i.test(owner.queryText) && !listProps(owner.rec).ServerState) return true;
+        !(field === 'DefaultPicture' && owner.mainTable) &&
+        !/\{\s*(?:ВЫБРАТЬ|SELECT)(?![\p{L}\p{N}_])/iu.test(owner.queryText) && !listProps(owner.rec).ServerState) return true;
     /* The row picture belongs to the main table, independently of whether the
      * manual query can produce a data set. Enumerations and filter criteria
      * have no such picture; neither does a query without a main table. */
@@ -1467,8 +1481,10 @@ function listTilde(ctx, owner, field) {
     if (owner.manual && (!owner.mainTable || ctx.opts.withParent) && STD_FIELD_ENGLISH[field] && ctx.opts.ext && Object.keys(owner.fields).some(function (id) { return owner.fields[id] === STD_FIELD_RUSSIAN[field]; })) return true;
     /* a manual query over an absent object gives no data set: its ordinary fields are unknown */
     if (owner.manual && ctx.opts.objectExists && !ctx.opts.ext && listQueryMissingObject(ctx, owner)) return true;
-    if (field === 'MessageNo' && owner.manual && !owner.mainTable && !ctx.opts.ext && owner.avail?.['НомерСообщения'] &&
-        Object.keys(owner.fields).some(id => owner.fields[id] === field && owner.fields.$second?.[id] === 'НомерСообщения')) {
+    // A table of changes gives its standard columns under both names.
+    var changesField = { MessageNo: 'НомерСообщения', Node: 'Узел' }[field];
+    if (changesField && owner.manual && !owner.mainTable && !ctx.opts.ext && (!owner.availFields || owner.avail?.[changesField] &&
+        Object.keys(owner.fields).some(id => owner.fields[id] === field && owner.fields.$second?.[id] === changesField))) {
         var changesSelect = legacyListQuerySelect(owner, owner.queryText);
         var changesAliases = new Set();
         for (var entry of (changesSelect?.from || []).flatMap(source => [source, ...(source.joins || [])])) {
@@ -1478,7 +1494,7 @@ function listTilde(ctx, owner, field) {
         }
         if (changesSelect?.fields.some(column => {
             var parts = column.expression?.type === 'CompoundIdentifier' && column.expression.parts;
-            return !column.alias && parts?.length === 2 && parts[1].toLowerCase() === 'номерсообщения' && changesAliases.has(parts[0].toLowerCase());
+            return !column.alias && parts?.length === 2 && parts[1].toLowerCase() === changesField.toLowerCase() && changesAliases.has(parts[0].toLowerCase());
         })) return false;
     }
     // A saved data-set field is bound by its public path when it differs from the source field.
@@ -1555,6 +1571,8 @@ function listTilde(ctx, owner, field) {
                 if (field === 'LineNumber' && !ctx.opts.ext && engProps.DynamicalDataSelection?.[1] === '0' &&
                     Object.keys(owner.fields).some(function (id) { return owner.fields[id] === field && owner.fields.$second?.[id] === 'НомерСтроки'; }) &&
                     ctx.opts.tableHasSection && querySelectsLineNumber(ctx, engProps.QueryText?.[1]?.s || '')) return false;
+                // The column of a joined table answers to its English name too (UNF85: a catalog's Наименование over a register slice).
+                if (!ctx.opts.ext && projectedUnderBothNames(owner, STD_FIELD_RUSSIAN[field])) return false;
                 return true;
             }
             if (field === 'PredefinedDataName' && !ctx.opts.ext && engProps.DynamicalDataSelection?.[1] === '0' &&
@@ -1586,7 +1604,8 @@ function listTilde(ctx, owner, field) {
      * unselected English entry does not inherit the selected Russian entry. */
     if (owner.manual && ctx.opts.refName && !ctx.opts.ext && !owner.availFields && STD_FIELD_ENGLISH[field] && STD_FIELD_RUSSIAN[field]) {
         var ru = STD_FIELD_RUSSIAN[field];
-        if (Object.keys(owner.fields).some(function (id) { return owner.fields[id] === ru; })) {
+        // Without an alias the projected column answers to both names; `КАК Ссылка` leaves the Russian one.
+        if (!projectedUnderBothNames(owner, ru) && Object.keys(owner.fields).some(function (id) { return owner.fields[id] === ru; })) {
             // A legacy standalone list also accepts the standard description path for a projected description.
             return !(field === 'Description' && !owner.mainTable && owner.avail?.[ru] &&
                 ctx.opts.ext === false && ctx.opts.compat > 0 && ctx.opts.compat <= 80308);
@@ -1690,10 +1709,10 @@ function listTilde(ctx, owner, field) {
     }
     // A dynamic list of an own information register fills its available fields from the explicit query projection.
     if (owner.manual && owner.availFields && !owner.avail[field] && ctx.opts.ext && plainForm &&
-        ctx.opts.version === '2.22' && ctx.opts.ownerKind === 'InformationRegister' && ctx.opts.ownerId) {
+        ctx.opts.ownerKind === 'InformationRegister' && ctx.opts.ownerId) {
         var extensionList = listProps(owner.rec);
         if (extensionList.MainTable?.[2] === ctx.opts.ownerId && extensionList.MainTableCategory?.[1] === '1' &&
-            extensionList.DynamicalDataSelection?.[1] === '0' && extensionList.AutoFillAvailableFields?.[1] === '1') {
+            extensionList.AutoFillAvailableFields?.[1] === '1') {
             if (!owner.selected) owner.selected = queryFields(owner.queryText || '');
             if (Object.hasOwn(owner.selected, field)) return false;
         }
@@ -1775,10 +1794,6 @@ var STD_TABULAR_SECTIONS = {
 function chartDimensionProjected(ctx, owner, field) {
     var localized = { ExtDimensionType: 'ВидСубконто', TurnoversOnly: 'ТолькоОбороты' }[field];
     if (!localized || !owner.avail[localized] || !ctx.opts.objectExists || !owner.queryText) return false;
-    // The saved field ties the standard XML name to its localized projection.
-    if (!Object.keys(owner.fields.$second || {}).some(function (id) {
-        return owner.fields[id] === field && owner.fields.$second[id] === localized;
-    })) return false;
     var select = legacyListQuerySelect(owner, owner.queryText);
     var sources = (select?.from || []).flatMap(function (source) { return [source].concat(source.joins || []); });
     return sources.some(function (entry) {
@@ -1923,13 +1938,13 @@ function inheritedAttributePath(ctx, path) {
     var member = ctx.opts.parentAttributeMembers?.[type]?.byCell[step.join(':')];
     return member ? inherited + '.' + member : null;
 }
-function dataPath(ctx, v, legacyChoice) {
+function dataPath(ctx, v, choiceLinkPath) {
     if (!Array.isArray(v) || !Array.isArray(v[1])) return null;
     /* the current row of a table: {n, {item id, form item source}, {column}…} → Items.<table>.CurrentData.<column> */
     if (v[1].length === 2 && v[1][1] === '02023637-7868-4a5f-8576-835a76e0c9ba' && +v[0] > 1) {
         var tn = ctx.items[String(v[1][0])], td = ctx.itemData[String(v[1][0])];
         if (!tn || !Array.isArray(td) || !(+td[0] > 0) || td === v) return null;
-        var base = dataPath(ctx, td), full = base && dataPath(ctx, [String(+td[0] + +v[0] - 1)].concat(td.slice(1, +td[0] + 1), v.slice(2, +v[0] + 1)), legacyChoice);
+        var base = dataPath(ctx, td), full = base && dataPath(ctx, [String(+td[0] + +v[0] - 1)].concat(td.slice(1, +td[0] + 1), v.slice(2, +v[0] + 1)), choiceLinkPath);
         /* a dynamic list's field keeps its "~" and its second name after "~" (~Items.T.CurrentData.A~Items.T.CurrentData.Б: УправлениеДополнительнымиРеквизитами) */
         if (!base) return null;
         if (!full) {
@@ -2102,7 +2117,7 @@ function dataPath(ctx, v, legacyChoice) {
         if (!member) return null;
         /* right after an attribute of one reference or object type: a member of another object is not its member (the export writes the path raw) */
         if (i === 2 && !tot && p[0] === '0' && foreignMember(ctx, owner, String(p[1]))) return null;
-        if (legacyChoice && i > 2 && !tot && p[0] === '0' && ctx.opts.refName && ctx.opts.tabular?.(v[i - 1])) {
+        if (choiceLinkPath && i > 2 && !tot && p[0] === '0' && ctx.opts.refName && ctx.opts.tabular?.(v[i - 1])) {
             var section = ctx.opts.refName(String(v[i - 1][1])), column = ctx.opts.refName(String(p[1]));
             var sectionMarker = '.TabularSection.';
             var sectionOwner = section && section.slice(0, section.lastIndexOf(sectionMarker) + sectionMarker.length);
@@ -3047,6 +3062,12 @@ function emitProps(ctx, w, tag, c, done, ext) {
     else rules = mergedRules(tag, rules);
     var kind = PROPS && PROPS.kinds[tag];
     var order = kind ? kind.order : Object.keys(rules);
+    /* a button writes them before its command, the property table lists them last (ibcmd 8.3.27 and 8.5.1) */
+    if (tag === 'Button' && order.indexOf('MinWidth') > order.indexOf('CommandName')) {
+        order = order.filter(function (name) { return name !== 'MinWidth' && name !== 'PlacementArea'; });
+        order.splice(order.indexOf('MaxWidth') + 1, 0, 'MinWidth');
+        order.splice(order.indexOf('GroupVerticalAlign') + 1, 0, 'PlacementArea');
+    }
     if (tag === 'SpreadSheetDocumentField' && order.indexOf('ShowRowAndColumnNames') > order.indexOf('ViewScalingMode')) {
         order = order.filter(function (name) { return name !== 'ViewScalingMode'; });
         order.splice(order.indexOf('ShowRowAndColumnNames') + 1, 0, 'ViewScalingMode');
@@ -3075,7 +3096,11 @@ function emitProps(ctx, w, tag, c, done, ext) {
         order = order.filter(function (name) { return name !== 'AdditionSource' && name !== 'ToolTipRepresentation'; });
         order.splice(order.indexOf('Title'), 0, 'ToolTipRepresentation', 'AdditionSource');
     }
-    var omitUsualBehavior = tag === 'UsualGroup' && ctx.opts.compat > 0 && ctx.opts.compat <= 80308;
+    // Before the mode of 8.3.20 a group's default behavior is Usual: the dump omits it and writes Auto, since then the other way round.
+    // An extension is written by the mode of its parent configuration (ibcmd 8.3.27); without a known parent as under a modern one.
+    var parentGroups = ctx.opts.ext && ctx.opts.withParent ? ctx.opts.parentUsesModernGroupBehavior : undefined;
+    var omitUsualBehavior = tag === 'UsualGroup' && (typeof parentGroups === 'boolean' ? !parentGroups
+        : ctx.opts.compat > 0 && ctx.opts.compat < (ctx.opts.ext ? 80309 : 80320));
     // The parent configuration's compatibility mode controls this default in legacy borrowed groups.
     var omitAdoptedGroupDefault = tag === 'UsualGroup' && ctx.opts.ext && ctx.opts.withParent && !ctx.opts.parentUsesModernGroupBehavior &&
         (adoptedForm || inBaseForm) && +ctx.tree[1][0] < 50 && rawCells?.[0] === '22' && at(rawCells, [20, 0]) === '29';
@@ -3112,15 +3137,15 @@ function emitProps(ctx, w, tag, c, done, ext) {
         if (ctx.opts.v85 && tag === 'Table' && name === 'SelectionMode' && done.__raw) { if (done.__raw[24] === '0') w.leaf(name, 'SingleRow'); return; }
         if (!omitUsualBehavior && tag === 'UsualGroup' && name === 'Behavior' && rawCells &&
             rawCells[0] === '19' && at(rawCells, [20, 0]) === '17') { w.leaf(name, 'Usual'); return; }
+        if (omitUsualBehavior && name === 'Behavior' && rawCells && /^(29|38)$/.test(at(rawCells, [20, 0])) && at(rawCells, [20, 28]) === '3') { w.leaf(name, 'Auto'); return; }
+        /* the earliest group record has no behavior cell: before the mode of 8.3.20 it is written as Auto (266 of 266 groups, ibcmd 8.3.27) */
+        if (omitUsualBehavior && name === 'Behavior' && rawCells && rawCells[0] === '17' && at(rawCells, [20, 0]) === '12') { w.leaf(name, 'Auto'); return; }
         if (ctx.opts.v85 && tag === 'UsualGroup' && name === 'Behavior' && rawCells) {
             var behaviorBlock = at(rawCells, [20, 0]);
             // Since 8.3.20 the implicit Auto behavior of a legacy group is omitted.
             if (rawCells[0] === '17' && behaviorBlock === '12') {
                 if (!(ctx.opts.compat >= 80320)) w.leaf(name, 'Auto');
                 return;
-            }
-            if (behaviorBlock === '38' && omitUsualBehavior && at(rawCells, [20, 28]) === '3') {
-                w.leaf(name, 'Auto'); return;
             }
             if (rawCells[0] === '21' && behaviorBlock === '23' && at(rawCells, [20, 10]) === '1') {
                 w.leaf(name, 'Collapsible'); return;
@@ -3684,7 +3709,7 @@ function choiceLink(ctx, links, p) {
     var m = +links[p + 1], cells = links.slice(p + 2, p + 2 + m), change = links[p + 2 + m];
     if (!(isStr(links[p]) && m > 0 && cells.length === m && cells.every(Array.isArray) && /^[01]$/.test(String(change)))) return null;
     var steps = [String(m)].concat(cells);
-    var path = dataPath(ctx, steps, links[0] === '5004') || inheritedAttributePath(ctx, steps);
+    var path = dataPath(ctx, steps, true) || inheritedAttributePath(ctx, steps);
     if (!path && ctx.opts.onProjectedFormValue && ctx.opts.version === '2.22' && m <= 2 && cells[0].length === 1) {
         path = shadowedChoicePath(ctx, cells);
         if (path) ctx.opts.onProjectedFormValue();
@@ -4142,7 +4167,8 @@ function element(ctx, w, cls, rec) {
         }
     }
     /* a table that is no list writes each list property its block holds, a default too (ibcmd 8.5.4 XDTO oracle) */
-    if (tag === 'Table' && !done.__list && k.ext) {
+    /* ... but not those left from a list the table once showed: that block holds the list's own parts as well (a borrowed table rebound to a value table) */
+    if (tag === 'Table' && !done.__list && k.ext && !(k.ext['15'] && k.ext['19'])) {
         var le = k.ext, lb = function (n) { return le[n][1] === '1' ? 'true' : 'false'; };
         var ownList = {
             AutoRefresh: [5, function () { return lb(5); }],
@@ -4152,7 +4178,8 @@ function element(ctx, w, cls, rec) {
             ShowRoot: [11, function () { return lb(11); }],
             AllowRootChoice: [12, function () { return lb(12); }],
             UpdateOnDataChange: [14, function () { return { '0': 'Auto', '1': 'DontUpdate' }[le[14][2]] || null; }],
-            AllowGettingCurrentRowURL: [20, function () { return lb(20); }]
+            /* beside a list's row picture it is left from that list as well (ЗУП: value trees, the block {19, 20}; ibcmd 8.5.1 and 8.5.4 write nothing) */
+            AllowGettingCurrentRowURL: [20, function () { return le['19'] ? null : lb(20); }]
         };
         Object.keys(ownList).forEach(function (n) {
             var code = ownList[n][0], value = ownList[n][1];
@@ -4355,6 +4382,8 @@ function element(ctx, w, cls, rec) {
             var name = refName && refName(value[2]) || (UUID.test(String(value[2])) ? String(value[2]) : null);
             if (name) w.leaf('Parameter', name, ' xsi:type="xr:MDObjectRef"');
         };
+        // The main button is the default one, whatever its own flag says.
+        if (ctx.opts.v85 && k.c[0] === '34' && k.c[56] === '0') done.DefaultButton = function () { w.leaf('DefaultButton', 'true'); };
         if (ctx.opts.v85 && k.c[0] === '34') done.ButtonImportance = function () {
             /* 1 automatic: as an older record says it by the default flag and cell 44 (Diadoc_4_27_0: 99 of 99 default buttons Main in Designer 8.5) */
             /* a hyperlink's automatic importance is not written (БСП: ПодключитьОтключитьОбсуждения, shape None) */
@@ -4970,6 +4999,7 @@ function patternTypeNames(ctx, pattern) {
         if (t === 'R') return 'xs:base64Binary';
         if (t === 'D') return 'xs:dateTime';
         if (t === 'L') return 'v8:Null';
+        if (t === 'T') return 'v8:Type';
         if (t !== '#') return null;
         var id = String(p[1]), own = ctx.opts.typeEntry && ctx.opts.typeEntry(id);
         return own && own[0] !== 'v8:TypeId' ? own[1] : (ctx.opts.typeName && ctx.opts.typeName(id)) || byTypeId(PLATFORM_TYPES, id);
@@ -5615,6 +5645,48 @@ Object.assign(PLATFORM_TYPES, {
     '5a49abd5-936d-4f46-8499-9cb204efe378': 'ent:AccumulationRecordType'
 });
 TYPE_NS['d5p1:Filter'] = ' xmlns:d5p1="http://v8.1c.ru/8.2/misc"';
+/* every other type the platform takes for a form attribute (all names of its XDTO packages imported by ibcmd 8.5.4), by the prefix and the
+ * namespace the element declares itself; * marks a type set */
+var MORE_TYPES = {
+    'd5p1 http://v8.1c.ru/8.2/misc': 'Order 0bbd3a56-3629-40a6-bf30-f3ea76d721a5',
+    'd5p1 http://v8.1c.ru/8.2/data/chart': 'BarChartPointsOrder f1dfe102-0e70-4561-820a-a636f886bab6 BubbleChartNegativeValuesShowMode b3d3536f-0d89-486f-bd69-aaa490a8127d ChartAnimation 5bc100f4-4329-4bd5-b3e1-098cc9bef1a3 ChartBoundaryDetectionMethod 6a1cd0e4-971e-43a8-8add-f67140c19c12 ChartBubbleSizeValueSource b07f88e3-3539-42bc-b75e-1f2c811d6124 ChartBubbleSizing 2ee66dd8-1316-4900-b974-541d7ae73a11 ChartGridLinesShowMode 0059eb1e-518e-4453-986c-fad9968fffe4 ChartLabelLocation 7eef3d46-550e-49f7-9ffe-d7f9362fa8c6 ChartLegendPlacement c54dd1ed-3d28-4319-a555-92b1ab50200a ChartMarkerType d5819a92-a9cd-4075-90bc-6179cbb1caa6 ChartOrientation 1f4e5511-15d8-46c8-babb-644a2a684a3a ChartPlotAreaPlacement 70b5d308-4f70-42a1-b415-9dee1f12b2e8 ChartPointsAxisValuesSource ecc604ae-741d-445e-b75f-a731eb9c6d97 ChartPointsConnectionType 90bfa76d-9150-4ef3-8361-98032c5945dc ChartReferenceBandBorderPosition 85f5c967-be48-4aea-9a7f-8f278167488d ChartReferenceLinePosition 537c2576-aeec-4751-a501-f78a0159b62f ChartScaleLabelLocation 287a930d-a39b-4f73-8591-6f930d0d1dce ChartScaleLocation 43a12f3f-40df-4263-b849-f1c62864de93 ChartScaleMarkLocation fbf5ab82-cfbd-48c5-82cb-3e6f4b1e0392 ChartScaleTitlePlacement c3196ea7-f91d-445f-a4f7-a5a4be610f16 ChartScaleTitleTextSource c20f9690-e05c-431b-82b5-2472074cb487 ChartSelectionMode ba54f0ee-c4bb-4e1b-815f-0458a4511379 ChartSemitransparencyMode 14cd88ce-225a-4cf3-979f-48e598e39004 ChartSeriesGraphicalRepresentationType 8bdcfc5d-0116-45af-bf72-24afe3896f26 ChartSeriesOrderInLegend 9f6c059d-504e-4c5f-877c-5c8b768e6c54 ChartSeriesStackType 5ce26f86-9a7b-4e7f-9ee3-211eff586240 ChartSpaceMode fc55290c-df20-4c88-be54-7212a5c8f685 ChartSplineMode 0be8a6ea-8d17-4923-8834-d801d6865613 ChartTitleAreaPlacement 0de8be55-46f9-4b1b-ba4a-fa473256d6d0 ChartTrendlineApproximationType 5f5e7cd7-4328-4a0d-b9db-fb8de3570dfd ChartTrendlineFactor f916cb28-bd38-48e2-96a3-5cee7d21ac0a ChartValueEditState f46d3ebb-e41d-49d5-a9ff-07878bf18f3a ChartValuesBySeriesConnectionType a417c3e8-de1a-4892-893b-3f825296bcb0 ChartValuesEditMode 825c1353-8e2d-4b05-bc2c-35aacc6de15e ChartValuesToolTipFillType 0bdcdd78-4a80-498c-bb1c-680a2da4dda3 ChartValuesToolTipShowMode e7075f49-a5b0-4012-8ed0-541cf779be3c DendrogramOrientation b0b4f3a1-27f3-474f-bf59-ada9fcdc787e DendrogramScaleKeeping 1fea578c-2897-4a9a-9155-b9b01b608715 GanttChartIntervalEditStep f29e5035-a62a-400a-bd2e-7c54e6dbd6e7 GanttChartIntervalRepresentation 44ce89aa-91cf-4fd9-9639-c599e3ddd130 GanttChartIntervalTextRepresentation c98b2bdc-e5fc-4336-8eb3-06aa062f606b GanttChartLinkType 8a8342d7-8fea-4ab8-8ca6-e02e857a6dfd GanttChartScaleKeeping f8ba7bcd-9b0d-42cf-a129-7586ee2c9a1f GanttChartTextPlacementType 1ea9f706-74cc-4224-84d5-26778645ae87 GanttChartValueTextRepresentation eceac06c-2427-4c48-905c-0ed63efb6c98 GanttChartVerticalStretch 0f75cfc3-a764-4fe5-8217-ccb8a8843396 GaugeChartValueRepresentation 00fd5a7e-6a3b-410f-be93-7244b54d64af GaugeChartValuesScaleLabelsLocation dc5600f5-cf7e-4ff7-a274-508250c61af0 MaxSeries 8bf2e9c3-9450-4a62-94ee-cf46834cc4f6 NonnumericChartValueUse 0b4eb299-3699-4225-96e3-108699098e2c PivotChartLabelsOrientation 2718a8b3-4893-428b-a21a-60135961f7ae PivotChartScaleKeeping a7e33104-ad1c-4648-b142-56107d8d2f38 PivotChartValuesShowMode e1eb7024-e782-4212-a176-1cb415727a2a PointsConnectionAcrossSkippedChartValuesType aa30de05-0b58-4798-8cb0-7a0c663366c6 RadarChartScaleType 5cdaa773-d36b-4d8b-82f1-7022c509a6e0 ShowChartPopupReferenceLine baef728a-2ae2-47e0-bd00-abe055d5d98b ShowChartScaleTitle f611202a-72d3-401b-a980-146d03ea7074 ShowInChart b8a28de2-5717-47f3-bf0f-3a38a7400468 ShowInChartLegend e87e647b-0fc3-4d3d-853f-e5806504adc2 ShowInGanttChart fc359cca-2ce8-4787-b525-e854f9b23e48 StockChartUsedPointValue bf49eceb-9a3d-45d2-99d9-a7eb05f9ca9e TimeScaleDayFormat 230ea4bd-c4f5-46fb-a665-7abbab9c9d3f TimeScalePosition 19a130b5-fb3b-440b-9af7-619b76a674b3 TimeScaleUnitType f603a8fd-eb29-4b3a-8926-00dba3a72baa UsedChartValuesAxis 83ee9294-cebd-4cf1-a469-dfb0f1e36729 ChartAxis 6ec53ec0-dbe5-4d44-82ec-77c4d6e932dd ChartColorPaletteDescription 95f1efe7-448a-4e6b-a118-a425d7883088 ChartLabelArea 70e70274-73ec-4a0b-9390-d088be8ab033 ChartReferenceBand b54199d9-dea5-43a4-a93a-92875bc3e758 ChartReferenceBands 1d9571d3-45a4-4999-9e61-73f5210cc5b9 ChartReferenceLine fba7056d-fcd6-47aa-802f-166af881ffd8 ChartReferenceLines c017f4dd-92db-4f54-bbd4-46218a9bfd40 ChartScale 6f5439f8-4dcf-44de-beec-0f57aa4230f3 ChartTrendline ca7ffe18-87c2-4a0a-95e8-f20bb7729255 ChartTrendlines b86d19b0-7487-4c72-a1b1-201a754bdfc8 ChartsViewSettings 7a7ee506-4a20-48b2-8010-c0b84f5b0b04 GanttChartIntervalID 8cba2a4c-d436-4890-85d7-6bf073fc75ba GanttChartValueID 933dea95-d6e9-4110-a14d-78ef7907949d PivotChart 504207fe-40b8-4a86-ba58-776ed3f372ac ValueAppearance c602b26f-cd9b-47ba-a01b-340827a21240',
+    'dcscom http://v8.1c.ru/8.1/data-composition-system/common': 'DataCompositionAccountingBalanceType 53b5cdb2-f4e9-44ae-a7ae-dcb6700e6d0a DataCompositionAreaTemplateType 3d68054a-c67b-49e9-9a6e-4b7fb117430a DataCompositionBalanceType 312b7d24-354b-4b13-93aa-d2e995c03c41 DataCompositionPeriodType ba51e852-a409-46ac-aadf-609bbb6e2058 Expression 003bab5b-ddbe-458e-b149-1e753bef7c85 DataSetFieldRole 2623cb24-984d-4ad4-a76a-a36463315e64 OrderExpression 4810b03e-5987-4960-96ec-be5df06a9b7e',
+    'dcsat http://v8.1c.ru/8.1/data-composition-system/area-template': 'AreaTemplate 406f1b78-cc58-4ffa-8226-9d443fb28bf5 ChartAppearance cbbe2630-d40f-4eff-954d-81804eaaf302 ChartGroupAppearance 87824786-f040-4d35-ae9f-581437aa80c4 ChartGroupTemplate 0af2168b-0919-4f46-90db-9fe7454856dc ChartResourceAppearance a9120dbe-71cf-4f29-9262-cfec53ba7311 ChartResourceTemplate e3c4a911-993b-4ce4-b370-1f8c57cdda92 ChartTemplate 49a445be-ca76-4de0-9858-2bd0cdb816d0 DetailsAreaTemplateParameter cede2cfe-af5b-4dd4-99a5-46991c9a0459 DetailsAreaTemplateParameterFieldExpression 85f5a78f-f87e-4cd4-b30d-c80667a02f20 DocumentAreaTemplate 846006cc-2859-4b84-a221-9e2d9e689c5c ExpressionAreaTemplateParameter bf2a3e2e-5c7e-40ad-82f7-7b4282f990c3 Field 291053b7-0b71-4f25-ac04-066f04738d66 FieldAppearance 277def41-af90-4a7a-8228-d03a9bcb8628 TableCell 500e497b-201c-4dc2-899f-628b6b9c9f16 TableCellAppearance 9a55a66e-9da5-4b88-8f34-155a3f983f5e TableRow 1ac47e29-e978-40e7-9af8-b718b3537c18 ValueCollectionCell 4dff685c-a222-487c-89cb-3a14c9c005ef ValueCollectionHeaderCell 93f6c49c-ec9b-42ac-9a26-4983fe23e8af ValueCollectionHeaderTemplate f1f0be7f-7172-488c-8e5b-a9b7441db267 ValueCollectionTemplate 22a38d27-d8f4-44b2-b1c8-26f49c801230',
+    'dcsct http://v8.1c.ru/8.1/data-composition-system/composition-template': 'DataCompositionDataSetsLinkType b26f564f-5f1c-425f-b129-ef20cbb9e1eb ChartBodyTemplate 3f316dfe-a0b4-4e28-86d7-becd5c637379 ChartGroup 92051b77-e9da-4c04-a15b-ae687965e211 ChartGroupTemplate 16bd2d67-c5ad-4fa0-b5df-d9810d1f1e2d ChartHierarchicalGroup 923d1dfe-0fde-408d-9234-1f2c4d287ae5 DataCompositionPartChart ef0aa926-13c5-44de-bfce-108a7ff85e9a DataCompositionPartGroup d4afc85f-4858-4ee4-bcb2-487dea2417a1 DataCompositionPartHierarchicalGroup 7c54a644-32c0-42d5-b039-f38d3003e0bc DataCompositionPartHierarchicalRecords ea5a8f71-aa4c-4412-81fd-aa9859b717c2 DataCompositionPartNestedObject a4769021-d0f6-436c-8dc4-e50df43d04ec DataCompositionPartRecords 8e54946f-9139-4179-999e-3ee854b7194e DataCompositionPartTable 6f9cb7d8-7907-45fc-a24c-5db2eeec66a8 DataCompositionPartTemplate 23e38661-84cd-499a-b85a-171f8887a484 DataCompositionTemplate 3cff7608-2159-4095-b12e-04d48bbe53a3 DataSetField 9b462719-e895-43b7-9ece-e8656011c980 DataSetLink b654ac1e-25a5-4002-9ed3-f7dee8bb39d7 DataSetNested 80765b51-c4d1-4535-b0c6-b306b2a450be DataSetObject a1b32870-df0f-4bf5-96ea-93bbed7be145 DataSetQuery 5f7cdd8e-aa42-4fb4-8788-e183e51a7e7f DataSetUnion 4ce07835-8699-46f4-a35a-08283a1b34e7 DataSource 8ce2ea30-9a92-41ac-831a-c4c857fa9da8 Group 7b893d95-67bf-439b-aca7-479a0441fc91 ParameterValue d31cf6da-b85d-41d7-99c0-fadccd30e963 PeriodAddition 4c4918fb-48a8-41e8-896d-1c51a9da4e30 TableBodyTemplate 8afd5f91-10ba-4ce9-9cdb-008d79f9ba07 TableGroup fd7d74da-9cd1-4a67-bd1e-b1aa95e7ea59 TableGroupTemplate a5c0fb1e-200d-4439-bd45-f7d8e62c2a3e TableHierarchicalGroup 24c8b216-a3af-44f7-a04e-b9f4daedd625 TableHierarchicalRecords e24efd40-9b65-4eb9-9f34-dbce61c1c388 TableRecords 2c429dcd-9c3d-43c0-bcb3-7c29a1f6c049 TemplateDefinition 7ed84402-4d1f-4332-961f-c82c6d29d0de',
+    'dcsapt http://v8.1c.ru/8.1/data-composition-system/appearance-template': 'AppearanceTemplate ac07acb4-cf99-4ca4-95be-4500352e059b AppearanceTemplateAppearance ef79cec8-7708-4386-9554-8852ebd9eaed AppearanceTemplateArea a862465a-5e00-4432-b3e8-ce66a1c42232 AppearanceTemplateAreaItem 6ece2d0a-bb07-46ee-83f2-ae4b0943dfac',
+    'dcsres http://v8.1c.ru/8.1/data-composition-system/result': 'DataCompositionResultItemType e607cd19-a3b8-46d1-8a63-db67184712d7 DataCompositionResultNestedItemsLayout 987a9fb1-1eea-4610-a135-a996ed8f14f3 DataCompositionResultItem 303e87f5-4543-482e-b922-edc4a9907ad0',
+    'dcssch': 'AvailableValue 7d1ff625-b0e2-4636-b42c-c931770115b2 CalculatedField bf09e5de-88d8-48a4-8bcc-553d2b870868 DataCompositionSchema dc29f857-fc4f-4cd1-a7ca-e8e71f3955b3 DataSetFieldField 4760bb3c-3ef5-457f-a3a0-d0841b0caa0e DataSetFieldFolder 1cfe6f7d-5a15-4924-94b0-523cda8d91de DataSetFieldNestedDataSet c3685d5e-e8c5-45f4-8131-7124e468e1b2 DataSetLink 16cd8047-383b-4593-86bd-b93e62219d79 DataSetObject 947c2026-2d58-4a0f-bd90-a3e4ece00358 DataSetQuery 73f4bb62-72cf-4a32-a515-3f4eb8a544ba DataSetUnion 214a9824-0065-4ca7-bed8-5bfa806218d9 DataSource 920867d5-88ef-4c9f-ba3e-d4ebf0746a8d FieldTemplate 2f49c37e-abe1-4b8b-9dc5-cea60b7ef9d5 FieldUseRestriction 3f6ced48-231a-4935-98e9-d78752fc0dea GroupTemplate 32dcf250-dbd1-44bc-952a-e39bd2fc51dc NestedDataCompositionSchema f048b2de-9847-4914-896c-33081ac2fe2d Parameter 0fe5e8b8-c003-4a38-bcaf-727915228219 TemplateDefinition 87c2bdb8-d50c-4fd5-b601-7de9e1e53ee6 TotalField f9a05347-8200-40e2-b640-ec738d2c53ca TotalFieldsTemplate cb9e1c75-fcff-49e8-b64b-d99935600a1a',
+    'dcscor': 'DataCompositionFieldsTitleType 03fa8c34-dda4-461d-8fe6-6c0a3166c8e2 DataCompositionParameterUse 2e15c236-5484-4373-abf1-86eeff6e5ab5 DataCompositionTextPlacementType 43499e55-7d53-4e3a-8f81-f46a9f882448 DataCompositionTotalPlacement 49a51e98-1835-46da-9cb0-382d9387fa79 DesignTimeValue 635632b1-322a-43dc-b400-697bab274114 ID 15790823-6167-470a-a503-4c65458a673e Parameter f2a66d01-96cb-4c2b-8cf2-f78f28dd285c Appearance cace6510-b459-41cb-bdfd-b7c729442a9a ChoiceParameter b43e21cf-e40a-47cd-a36f-5729c85d2482 ChoiceParameterLink 7e7dee94-c18c-44d6-bd86-fef081d2f834 ChoiceParameterLinks fe368b30-a819-45c2-886d-759dc2d83a58 ChoiceParameters 09779c71-df3c-4a49-8d5f-26279177a12a InputParameters 4298cbf9-6c11-41f3-8166-aa28e96e1093 ParameterValue 710a7ca0-76de-4ad0-a0cc-dc8953bf4257 TypeLink 87781975-bd10-4f9d-9949-696b7dc4976d',
+    'dcsset': 'DataCompositionSettingsViewMode c04ead79-749a-4981-915e-6fcb144f44e4 DataCompositionAttributesPlacement 53303ce0-bebb-4b8f-8545-50afcdc60306 DataCompositionChartLegendPlacement 89fbee88-57ba-4ea2-97b2-57f0fc2df426 DataCompositionComplexSettingsViewMode 2eb62aaa-e6c1-48b6-a047-435354d5ae82 DataCompositionConditionalAppearanceUse e525fdd3-e6a8-46b0-b33b-2c5affd29897 DataCompositionDataRelevanceOutputType a3983f60-e6a5-466c-a4a2-dc23f48d7685 DataCompositionDatabaseCopyOutputType 952471bb-0651-4f3d-8e26-15297567ec31 DataCompositionFilterApplicationType 27d7d459-265e-4fac-9685-d86b957f211f DataCompositionFilterItemsGroupType b1668747-cd01-442e-84b7-15a47d05c599 DataCompositionFixation 7edb0538-da8f-445e-b764-978eb7e120a1 DataCompositionGroupFieldsPlacement 71c8fe69-6d13-497c-8751-6bd45ea4ea69 DataCompositionGroupPlacement a5ab50bf-eecb-436d-9d38-11842fc9367c DataCompositionGroupTemplateType da4b7af4-a00e-465b-92b7-ae727eb137b6 DataCompositionGroupUseVariant 1b2c290e-9c28-40a6-a865-675e693fdef3 DataCompositionPictureOutputType 96a7c7d1-187a-4038-a035-e43df9d7ee46 DataCompositionResourcesAutoPosition 4bb1e1c6-4587-479c-a522-0b80bbd50b50 DataCompositionResourcesPlacement e194765a-3b47-4ff2-9b39-49b90e6eab79 DataCompositionResourcesPlacementInChart 2dad125c-1d07-4d45-8d69-4f1a9fccfd4d DataCompositionSettingsItemState 46ca9583-5457-4f3b-943b-79852f1e5cad DataCompositionSettingsItemViewMode 9d0d2436-bf2a-4dab-8b8c-30a3c52c569e DataCompositionSortOutputType b24c0dff-07bc-4fed-9569-d42b287e3b64 DataCompositionTextOutputType 29498591-852c-4109-9b6a-b9b83b34bdb3 ResultAutoCompositionOnOpenMode 637a115e-f1d7-477e-8461-3ccb0ce03527 ResultAutoCompositionOnSettingsChangeMode 0e255c41-798a-4317-8e53-abe406257d35 SaveDataCompositionAppearance d962c907-0b8f-4b20-985a-1455295b7775 AppearanceField ffd50ba1-926f-4b71-97bd-e244fa401709 AppearanceFields 95a67d64-f655-4481-be98-d71154609507 AvailableFieldUseRestriction 0b8877bf-b632-4c2e-8a61-451d061b8570 AvailableFieldUseRestrictions 54ea12c9-d306-418f-93c0-586cb80d41a5 AvailableFields 9d9f5b23-a154-4b09-8a43-d8f7cbcff42e AvailableParameterUseRestriction 4262737d-f881-44dd-a052-d5b3b33680ea AvailableParameterUseRestrictions f33178f9-6060-48d3-bcd4-3f8682618c3f AvailableSettingsSource 45c59573-b8ba-40c8-86e9-48f0e255f80b Case a510731f-67a9-496e-aa24-c2b21a2dfd19 CaseItem 3e9bb9bc-3f17-40bd-ac8b-779879c440b6 ChartGroup b19f1f63-0819-4593-895c-db11393e1442 ChartGroupOutputParameterValues a7951210-9783-4101-9d37-30a2248fac7f ChartOutputParameterValues fccf7441-bb25-4fd1-93d6-88bee680ee36 CompositionOutputParameterValues 3300f132-2b00-4f2d-a0bc-a1495d02d706 ConditionalAppearance 93de27ad-a2d8-4b10-a82b-483c9b0648fe ConditionalAppearanceItem 27abef2f-b82f-4076-8402-0f977fffd0ab DataParameterValues 6217eee1-6289-49d2-9315-d87888cd2d62 FilterItemComparison e980362a-8a78-4dd1-ab4b-a7ce32b26f13 FilterItemGroup 386d2646-4b6a-4b53-84bd-29167fada106 GroupItemAuto 62f33dd6-96a6-4a8d-9fff-47256f60b67b GroupItemField 6bdb31c2-941c-447a-aafc-24048fc0660e GroupItems e2e2f2e9-e309-4212-9c70-3ab32dd93b4d GroupOutputParameterValues cf5b2a88-6d0a-4fc1-94b7-0f493f634515 Order 11743ff3-2db3-4cfc-9404-90ed8209437f OrderItemAuto 6bafeba8-ef8b-43fd-8041-1570846ae2f9 OrderItemField df2fa84a-c2fd-488d-ba62-6425d5273530 SelectedItemAuto 9a1450ab-90d4-4f46-843a-bf3af6aaf8b2 SelectedItemField 1f6b2215-7ae1-45b4-96fc-8ede64c64320 SelectedItemFolder b822289e-f217-46d9-8923-50fab1d9cb5f Selection a549d202-3b0a-420b-ab2b-6b396fd38da2 SettingStructure 6d344cda-6c0a-4119-8e19-815dc897e2cc Settings 3c72ff56-7e04-4385-bc03-92d4bd6c351c SettingsParameterValue fb40c857-a4a7-43a1-bda6-dbe22883bd7a SettingsVariant c68c7688-d978-4718-8c1b-a72cbb2dab48 StructureItemChart 7fc616cd-8769-477f-8f95-483defcfe792 StructureItemGroup 9ec3ac7c-ba9a-48cb-9e84-ba468bf83921 StructureItemNestedObject 9b49c053-aaf3-4745-8170-67fb77635b72 StructureItemTable 4ae1d392-477c-4d50-a0f9-3425176dd3bf TableGroup cf21ffa3-bba8-4e75-93c9-93c842fcea86 TableGroupOutputParameterValues d5f47dde-c65d-47c0-89f8-15f430d42fad TableOutputParameterValues defbac7f-a5d7-457d-8439-2a1375ea079a UserFieldCase 3ff6f37e-df4e-4eee-b43f-e977ba5ad983 UserFieldExpression 12fe8841-74b1-4a82-9202-4e7f451e839f UserFields 58f85874-8948-4976-b0a6-b1b5fee095ba UserSettings f099bb57-e8a1-4f0e-928a-13f46a57e9b0',
+    'dcsdet http://v8.1c.ru/8.1/data-composition-system/details': 'DataCompositionDetailsProcessingAction 513a3e19-bc0e-47f6-a012-c30e75856526 DetailsID 3031edd8-c3df-47b2-98ca-47f628d4ec18 DetailsInformation ab65b970-c690-4365-ab98-441c5ca59a03 DetailsItemFields 1f20f3be-5538-4e47-8342-06d2d1e58802 DetailsItemGroup 16d7833e-ae75-4987-97c0-8077da08e220 DetailsProcessDescription 3af62768-b3eb-49bd-9d67-1126fd9aa04a FieldValue e72ccf3d-fe08-46a0-a4d6-7a9b2f2364a9',
+    'd5p1 http://v8.1c.ru/8.3/data/entext': 'AppearanceAreaType 35182393-6af8-4d47-9cec-dff64fa99522 ReportBuilderDimensionType 90d4887a-f541-490b-b51b-c8a00bb332de AppearanceArea 287c6d39-f32c-4cc3-b973-8a57caadc645 AppearanceSetting 2f82c87b-0ca7-456d-b853-51bed6f08f90',
+    'ent': 'AccumulationRegisterAggregatePeriodicity 13a986e3-728b-4072-98fe-ab4ce1c7d645 AccumulationRegisterAggregateUse a4bbeb9d-a236-42be-a749-7d10197aea68 AutoShowStateMode f26c3706-a6ca-45cb-869a-e6ad38cd5f78 AutoTimeMode adeb08a0-415c-11d6-b9d1-0050bae0a95d CalculationRegisterPeriodType eb43f417-48a7-4d0f-8d23-4335291aae47 ClientApplicationBaseFontVariant 22986e13-9e60-47ea-a559-12c0c7067bc1 ClientApplicationFormScaleVariant 047d041d-dfb5-49c1-af5c-5f8e216a9add ClientApplicationInterfaceVariant 58bd3abf-9b85-444e-8721-60d1f0fedd41 ClientApplicationScaleVariant ee157017-ca45-4ae7-bd7f-a263155e0779 ClientApplicationTheme 0c75a94b-9362-444e-99df-27422e74f3f8 ClientApplicationType e3d2b3e3-08d2-4a41-a944-42c0ebe62481 ClientApplicationWindowsOpenVariant 14df6ecc-c3d3-4610-821d-7839e514acc1 ClientConnectionSpeed 8b81ecfa-4c89-4368-9c91-039d2ff16bd3 DataChangeType d90cbebb-a9e3-4b07-9403-a225bed60211 DataLineChangeType e2548dc2-6a9c-480c-bc47-d2c984b282c8 DatabaseCopiesUse b680faa0-c37c-4788-8ff0-f42e00c49b05 DocumentPostingMode 76665f04-21b6-4b9c-abce-ed319bde7c6e DocumentWriteMode 27c7756c-e1cc-435e-962f-22df9eeee925 FoldersAndItemsUse 59ef2b80-c86b-11d5-a3c1-0050bae0a776 LinkedValueChangeMode d4b66d1b-902c-4b95-94dd-9283e531ccbb MainClientApplicationWindowInterfaceVariant a8482a4d-4fa9-444c-b985-79f49c807bc2 MessageStatus 66c64a63-c5f8-477f-beba-0a061835d517 PostingModeUse 20d89b09-bd04-4304-a8c7-4d07fac6338a PredefinedDataUpdate f40ed21b-2627-486c-a2ff-0119159e291d QuerySourceType ad7d4168-7503-4b41-a1aa-f9530fbc6e10 ReplacementMode 88de5adc-a1a3-4e50-8814-04031192f3ab ReportResultViewMode b9311bea-b26b-4ae0-8b5d-7b64048fd2df RequiredDataRelevance 21323585-5087-400f-89f2-1d75759e2ff1 ResultCompositionMode 315547a6-b932-4471-9e81-6c44f74f45e0 SliceUse cd0e3ba7-11df-4af8-a93d-debb031d2192 SortDirection 8acd280e-c29c-4543-8be7-7f78cad52c06 TransactionsIsolationLevel 47f32827-b506-4c87-92a6-09e48211187e UpdateOnDataChange eac7bfa0-10b4-4369-996c-d258871ad519 ViewModeApplicationOnSetReportResult 874260df-7e23-4f02-9e10-5794914b5adf Aggregate 1ad6fdba-c018-439a-a22d-546f8d954618 AggregateList 7339e00b-4fe6-4b8d-92d6-949384df76ac Bound 6733e851-ebd2-484a-acfc-6009b6d1ec2d JobSchedule 28193e3e-c6a3-4d30-b4e7-9f8ff23b3931 ObjectDeletion 6150bc2f-9f66-44ec-945e-d815a6378b26 PointOfTime 5b2b819e-ebc7-4d0b-9af6-1d5e2c8cdb0c PointOfTimeWithPeriodAdjustment aa6f5c9e-2949-463e-a685-84f3e32b31a4 UserMessage 9b2c47b2-0f1b-4a63-aca8-1122c62e3ad9',
+    'd5p1 http://v8.1c.ru/8.2/data/data-analysis': 'AnalysisDataType 0bc96bbe-a6e8-4fdc-aecd-57f493904535 AssociationRulesDataSourceType 050f918e-cda3-4d92-997a-df4a76f00cd1 AssociationRulesPruneType f8cdf4bc-4411-4b98-b8a3-d6f8e3ddb1c7 ClusterizationMethod df706cce-3392-469c-af4c-cd4a13bf13bb DataAnalysisAssociationRulesOrderType e838bbb4-8cdd-4b96-8259-66a1c44ca631 DataAnalysisColumnType 7fd2ad30-5df4-4f01-891d-3bb5820b0f90 DataAnalysisColumnTypeAssociationRules 148a98e5-0ad6-42c9-8133-e5ebbff69734 DataAnalysisColumnTypeClusterization ffdb46a2-3f23-4712-bad7-ad26997fb2d4 DataAnalysisColumnTypeDecisionTree 5f290fad-aa2a-4245-b200-cd035ab19571 DataAnalysisColumnTypeSequentialPatterns 7d8b2989-2a0a-4334-afe1-82ceb63cf38a DataAnalysisColumnTypeSummaryStatistics efb63b25-8150-4c82-9687-970924f5f1f8 DataAnalysisDistanceMetricType 0d3438ab-6412-4d39-91a9-a7d4e8418d27 DataAnalysisNumericValueUseType 2ee0f1c6-3781-421d-b7de-c4c359cb159c DataAnalysisResultTableFillType 18ae9d87-950e-44a6-883a-1cd1f63040fb DataAnalysisSequentialPatternsOrderType 6359f32c-4192-46cf-86c0-2f897b70a339 DataAnalysisStandardizationType afaa3f6e-29a1-4064-a825-73699c7db53b DecisionTreeSimplificationType 4622a61b-5817-4bf3-bf46-08bed102c02a PredictionModelColumnType d015cb03-c768-4078-bb5d-b9404d99bc4c',
+    'dls http://v8.1c.ru/8.2/managed-application/dynamic-list-server': 'FieldAppearance 51d9033b-1e2d-4c31-b3a3-8209d5856d4e ULLegacyDCSCATFieldWithName 7901c97d-774d-48d5-a0d3-1f5c55df686a ULSortTuple 133bb6c8-1c3a-4bce-9f23-fdddf42debe8',
+    'dlct http://v8.1c.ru/8.2/managed-application/dynamic-list-composition-template': 'DataPartCell 5165db4b-3c1e-48b3-939a-996c5871c32a DataPartHeader 03aa3de9-8368-42b1-856f-e873de948b28 DataPartHeaderColumn 83f55cf4-7cee-4bbe-9d53-a556b9da6cfb DataPartHeaderOrderColumn 87e3997e-1439-4b39-8008-3c904d2d5216 DataPartRow 5d060fc0-a82c-4248-a776-e73a3b1eb77a',
+    'd5p1 http://v8.1c.ru/8.2/uobjects': 'FormDataCollection eaef10f9-93e3-4895-9ecd-2e30957617ac FormDataStructure afe4a3fc-31ab-435f-b2ab-eba881452f56 FormDataStructureAndCollection 61dbf598-9a21-4019-9d0c-e3e995e41ebf FormDataTree e7a3bdad-0017-46e7-9514-be8b947f40a3',
+    'v8': 'FixedArray 4500381b-db30-4a10-9db4-990038032acf Structure 4238019d-7e49-4fc9-91db-b6b951d5cf8e AllowedLength 3e4a7ff2-82a0-40ee-9000-3e83a3191b71 AllowedSign 9c4a8801-ff83-40d7-96d7-cc2b85430fbe CompositeID 60ea359f-3a6e-48bb-8e71-d2a457572918 DateFractions 8089abb5-ff39-4414-8252-c0dcef1c3d6b ErrorCategory 71ac7ce4-8c0b-4c9c-9742-64812be77016 MainClientApplicationWindowMode 0d5cac5e-9b0b-4930-81c9-c161327f52be ObjectVersion ea844702-78c4-45ba-a888-8e495f31300e StandardBeginningDateVariant e0e10ff9-5035-407d-b34b-17da2c2c2c11 StandardPeriodVariant 64918fa8-6f26-4dc3-90e6-b6d3f5b0087f Array 51e7a0d2-530b-11d4-b98a-008048da3034 BinaryDataQualifiers 73315712-166d-400d-adaf-287bd8f41b8d DateQualifiers e73e1337-53df-4b30-a78c-ee1e8cf30fc0 FixedMap 220455ea-6c85-4513-996f-bbe79ed07774 FixedStructure 3ee983d7-ace7-40f9-bb7e-2e916fcddd56 KeyAndValue 850afa6f-5244-482f-9729-d78ec65ff607 LocalStringType 87024738-fc2a-4436-ada1-df79d395c424 Map 3d48feae-a9c6-4c5a-a099-9eb6477630c6 NumberQualifiers f6f6ce00-392c-49ed-8c6e-4e0295fd4051 StringQualifiers a5e1773c-a947-455a-a2f7-c51736d3f2de Structure 4238019d-7e49-4fc9-91db-b6b951d5cf8e LocalFormattedStringType 608155a8-8202-46f8-970d-0e60b0a8f937',
+    'app': 'ApplicationUsePurpose 1708fdaa-cbce-4289-b373-07a5a74bee91 ClientRunMode fbfe02dd-9471-44bb-bb4d-14899bdec0e5 CommandGroupCategory 6ab339d8-57d3-444c-ae7d-db59a10edd25 ErrorMessageDisplayVariant 8213cd66-18e3-499b-a14a-892a3551016c ErrorReportingMode a864ee9d-54f8-442a-aa3c-1a318b364ca3 MobileApplicationFunctionalities 25e2ebec-dd16-41d7-9b0e-84070e358933 RequiredMobileApplicationPermissions e4c53f94-e5f7-4a34-8c10-218bd811cae1 StandardGlobalSearchType 4efa673f-ce9a-4830-9e57-b1e0b77e21c9 AllowedIncomingShareRequestType f251d17e-94e0-4f9b-974e-d642cf9cb6e4 ChoiceParameterItem 1a6a9f56-37a8-4f00-bb61-7b013e77e2bf ChoiceParameterLink e03f978d-f84c-4a0a-a155-b01cfbc2eaed ChoiceParameterLinks b76a58b9-2a56-4e46-bb31-8e04ad9f31ae ChoiceParameters f2eaae14-91a7-47b9-9d69-097877f41580 ClientDisplayInformation 686a0e1d-8946-4583-b31c-0b39aa16a6ac ColorConvertationHelper b4374442-9641-4461-b08c-aea597ec6b79 ErrorMessageTexts 1e96cbf6-3c7f-4911-b6cf-3d5f9d230409 ErrorMessagesTexts 19dcfc7b-b881-4c51-9534-310d9f6144ba ErrorOnStartupProcessingSettings bf26757f-0c46-405d-b159-5be66262dae2 ErrorProcessingSettings 713f95f7-f3e1-416d-b629-4ef4647e08e7 GlobalSearchHistory 31b7d045-28e3-45ed-b21d-b1a6355a52f1 MobileApplicationURL 75978d46-0060-4051-9c7e-ee13dd829d2b RequiredPermissions 2846ea01-37b6-42f6-8792-0308ccfe69d9 SearchBlock 48ee1557-efb0-4efe-96ea-c6f756ae26d4 SettingsChoice 82df39cd-389f-4861-ac04-dc26aa790071 TypeLink 9ad557b1-249e-48dc-824b-3e149ecf10a6 UsedFunctionality aa9d335d-f181-4392-9f1b-e50d7a0a6731',
+    'cmi http://v8.1c.ru/8.2/managed-application/cmi': 'CommandParameterUseMode f3b0df4a-c1d2-4958-9051-eafc327f2de1',
+    '*dl http://v8.1c.ru/8.2/managed-application/dynamic-list': 'DynamicalListGroupRow 7c2a069c-8bdf-4e87-8ec0-1747f7f100f8 SearchHistory a92a9892-86ab-48d1-91c6-754a3c40bfa5 TableExtensionSettings ee14dadc-2501-4357-abbb-2d1da562fa38 ULSettingsSourceFormCreationParam 7f5e1e60-2bf0-4850-8bec-2726d5902341',
+    'dld http://v8.1c.ru/8.2/managed-application/dynamic-list-data': 'DynamicListKeyType 7c0e8fa7-4c11-43f0-b1da-328362d39507 CellAppearance cc281d4f-f769-4739-b467-a88c24a21d91 RowKey 4cd6d657-e62c-48ea-b49b-b0732e7994ac',
+    'mng http://v8.1c.ru/8.2/mngsrv/ws': 'AdditionalShowMode fa9249cf-8ee9-4edf-a929-80894d86a70c RepresentableDocumentBatchFileType cb662655-d7c2-4f89-977b-73a7fb4aed78 StateDisplayVariant 546b6dd7-b2df-4105-9210-b746b73ac99c',
+    '*mng http://v8.1c.ru/8.2/mngsrv/ws': 'DCSAvailableSettingsInfoCache 055ccd1e-a7ea-48c5-a671-25658e83c5b7 RepresentableDocumentBatch 250fd411-810b-432b-8b81-65560d2e166e ShowState b5b4707e-5114-4686-baa2-cbae36bc93b3 TFInDescription 47460902-dced-4feb-aa4d-b0ed3ff50e3a TFOutDescription f1f41133-f6b0-4bf6-9732-8eecb5f3c148 ULTableSettings e31a3e09-ef9e-4306-b871-ec38f47504ce',
+    'd5p1 http://v8.1c.ru/8.3/dbcopies': 'UsedDatabaseCopies 3bf0d9bc-bbb9-45f3-a7ec-81bcc2df8384 UsedDatabaseCopy fd7bf020-7528-468f-938b-fcb11c6d1112',
+    'us http://v8.1c.ru/8.2/managed-application/user-settings': 'AddInSettings ff52b391-8ffd-4a3f-9351-e62f71a3b78f ClientSettings c2884475-436b-4b59-9fc6-98d34c0cf3d5 ComparisonSettings ceb3a618-3321-4d78-8354-60f4018740f8 HelpSettings f3cae74e-d0e4-4d3f-a607-f9a49ffe1cc3 PrintSettings 168edd95-ceca-4b47-99a2-86b6299ce195 WindowSettings 63a2bd5a-67e3-40d1-86dd-c52a31209da2',
+    'mxl http://v8.1c.ru/8.2/data/spreadsheet': 'DimensionAttributePlacementType aa4fe927-51c0-420e-8104-3ad37e1a2006 DimensionPlacementType 44109548-bda9-4408-81ca-79a610a009a0 DuplexPrintingType 515ce19b-9026-4456-bead-f4357ff819ab PageOrientation 718a30b3-7279-4740-a75c-bb951a087880 PagePlacementAlternation 299b9960-7d0d-4745-a0df-26c78b107093 PictureSize 11e6aa40-663f-11d5-a3be-0050bae0a776 PivotTableLinesShowType 11eeaf93-3c32-41c8-a63b-5c03077b2dc7 PrintAccuracy 77197b6b-ceb5-400d-a6f3-597694ef98ad SpreadsheetDocumentAreaFillType 6d777cfc-25a4-4791-a35f-da85036a2377 SpreadsheetDocumentCellAreaType 4ad301a4-77df-4721-b7ec-12a1d96b2963 SpreadsheetDocumentCellHighlightMode e8ca4bef-e496-42ed-b7ea-435b8076d492 SpreadsheetDocumentDetailUse 5bbc5ff8-8a7e-4451-92db-eef34389c3a2 SpreadsheetDocumentDrawingType 1f0ff470-15b7-47b4-b112-bf948e2e0151 SpreadsheetDocumentEditableCellShowType 5cd96ed6-fc87-47ce-aea2-45a302c6dc81 SpreadsheetDocumentFileType 0c3ff22d-327e-4a42-957a-5d4843e622e8 SpreadsheetDocumentGroupHeaderPlacement 137b3efa-85d2-46b5-accd-167151436c12 SpreadsheetDocumentPatternType 2f866e03-7374-4cc6-bc99-bc295d4d1711 SpreadsheetDocumentPointerType 1af5cce3-b487-4049-b0a3-96a5e0a6613c SpreadsheetDocumentSavedPicturesDensity ca6137ba-3109-4da9-a2c2-14f35a40bf10 SpreadsheetDocumentStepDirectionType 08d0b862-1233-4bf2-aae0-ce3988ed4284 SpreadsheetDocumentTextPlacementType b268057c-d7a7-4b99-8191-3f8538adb4bb StandardAppearance 81b8d0f5-6e5d-4985-95d9-edcd3570bffe TextPositionRelativeToPicture 03d986be-8b13-49cc-8b13-41b5c110fb94 PivotTable 6c8a5575-619d-4e50-abff-a217c17c283a PrintSettings 3646265f-919a-4293-9fbd-c64c4a00095c',
+    'pdfdoc http://v8.1c.ru/8.3/data/pdf': 'PDFAttachmentRelationshipType 18c4aaf0-5a87-4f1c-8ead-da61c3fa1217 PDFDocumentFileType 7bde6fd7-2b26-4785-8c97-26147b22c16f PDFModificationAccessPermissions db3291a0-bc8d-467d-8793-0b34ca4a1cd4 PDFSignatureType d344d3d7-69f6-41f3-820f-9d9fd3035296 PDFAttachment 8e143726-d7a9-43cf-987b-b6143c258fc1 PDFAttachmentCollection 5077f1ae-d01c-43ab-8318-94b04227c72b',
+    'd5p1 http://v8.1c.ru/8.2/data/graphscheme': 'ArrowStyle ca6ed495-58e2-4c34-880b-68e15c49b14d ConnectorLineType ff088700-fcac-4a72-ad28-aada8e61ed52 ConnectorTextLocation 1ba2aadf-bb02-440e-a7de-def03a041022 FitPageMode 87ed61fe-9809-4888-9630-e098411a2c48 GraphicalSchemaGridDrawMode 05a674a6-f59f-4701-9d60-bf2fc0933819 GraphicalSchemaItemPictureLocation dcdfce56-e1b1-4a4e-bb83-1c4b3b62d76c GraphicalSchemaShapes bdb9489b-4245-44fb-810d-3d8094d8e62e',
+    'v8ui': 'AutoSeriesSeparation def9480a-6191-4d87-87db-05525158c3ad ChartColorPalette a0897a7a-5261-45b3-b5ec-96ac21a7592e ChartLabelType 214b651c-315e-4f32-a567-d40e0ac7e85b ChartLabelsOrientation 20d29ee0-00a7-48da-b4ac-2708d4c05dfd ChartLineType fc86d767-22c2-4fa4-ad7d-7317295383f8 ChartType 5878e725-50de-4998-b589-3c56ea63e735 ControlBorderType 9b9170c8-87a0-4ab9-b17a-2359432d3873 FontType 71be5c1b-80a3-4af8-a513-bcb1809976ac Key 69cf4252-8759-11d5-bf7e-0050bae2bc79 PictureFormat 98d29f48-b189-4aa2-b5fd-ecbdb1effc7f PivotChartType 4d5a8344-6831-466c-9b90-0982241b03e1 SpreadsheetDocumentCellLineType f995d69c-6b41-4f29-aace-0411364efad9 SpreadsheetDocumentDrawingLineType c3481c23-8545-4dae-91bb-2aaa019fc463 TextDirection edfba7a4-8deb-4abf-827a-4089b749c07a TextEncoding 7f714470-06af-4a4a-9c95-462f8ba5e2ed UseOutput 16ea9312-efce-4546-9ed1-ecddc88ef3bb Border 4d10ca00-111a-4d43-9c96-92cd773716de GaugeChartQualityBand f22a1ea4-6bdf-4ef2-a532-f19825c99315 GaugeChartQualityBands 13c2d22c-8fbe-40a2-88b1-94e32ba39d2d Line 20da8ba7-aab3-445e-ae6b-6b206014abc9 ShortCutType 69cf4251-8759-11d5-bf7e-0050bae2bc79'
+};
+Object.keys(MORE_TYPES).forEach(function (key) {
+    var set = key.charAt(0) === '*', head = key.replace('*', '').split(' '), list = MORE_TYPES[key].split(' ');
+    for (var i = 0; i < list.length; i += 2) {
+        var name = head[0] + ':' + list[i];
+        (set ? TYPE_SETS : PLATFORM_TYPES)[list[i + 1]] = name;
+        if (head[1]) TYPE_NS[name] = ' xmlns:' + head[0] + '="' + head[1] + '"';
+    }
+});
 function byTypeId(map, id) {
     var key = String(id).toLowerCase();
     return Object.hasOwn(map, key) ? map[key] : null;
@@ -5649,6 +5721,7 @@ function typeXml(ctx, w, pattern, wrap, wrapAttrs) {
             binary = [p[1] || '0', p[2] === '0' ? 'Fixed' : 'Variable'];
         }
         else if (t === 'L') types.push(['v8:Type', 'v8:Null']);
+        else if (t === 'T') types.push(['v8:Type', 'v8:Type']);
         else if (t === 'D') {
             types.push(['v8:Type', 'xs:dateTime']);
             var f = isStr(p[1]) ? p[1].s : '';
@@ -5672,7 +5745,11 @@ function typeXml(ctx, w, pattern, wrap, wrapAttrs) {
     w.open(wrap, wrapAttrs);
     /* named types before the ones the platform can only give by id */
     types = types.filter(function (e) { return e[0] !== 'v8:TypeId'; }).concat(types.filter(function (e) { return e[0] === 'v8:TypeId'; }));
-    types.concat(sets).forEach(function (e) { w.leaf(e[0], e[1], TYPE_NS[e[1]]); });
+    types.concat(sets).forEach(function (e) {
+        // A namespace without a prefix of its own is named by the depth of the element: d5p1 at an attribute, d7p1 at its column.
+        var depth = 'd' + (w.d + 1) + 'p1';
+        w.leaf(e[0], e[1].replace(/^d\dp1(?=:)/, depth), TYPE_NS[e[1]] && TYPE_NS[e[1]].replace(/^ xmlns:d\dp1(?==)/, ' xmlns:' + depth));
+    });
     if (num) { w.open('v8:NumberQualifiers'); w.leaf('v8:Digits', num[0]); w.leaf('v8:FractionDigits', num[1]); w.leaf('v8:AllowedSign', num[2]); w.close('v8:NumberQualifiers'); }
     if (str) { w.open('v8:StringQualifiers'); w.leaf('v8:Length', str[0]); w.leaf('v8:AllowedLength', str[1]); w.close('v8:StringQualifiers'); }
     if (date) { w.open('v8:DateQualifiers'); w.leaf('v8:DateFractions', date); w.close('v8:DateQualifiers'); }
@@ -5821,6 +5898,8 @@ function serverStateCalculatedField(ctx, body) {
 function serverStateFields(p, ctx) {
     var text = serverStateText(p);
     if (text === null) return null;
+    /* Designer writes a quotation mark of a value as it is, however the saved state holds it */
+    text = text.replace(/<[^<>]*>|&quot;/g, function (part) { return part === '&quot;' ? '"' : part; });
     var parts = text.split(/(\r?\n)/), lines = [], out = [], cur = null, par = null, calc = null;
     for (var i = 0; i < parts.length; i += 2) {
         var line = parts[i];
@@ -6980,7 +7059,7 @@ function requiredListFieldUnavailable(ctx, owner, props, field, secondary) {
             if (secondary === 'ВерсияДанных' && Object.hasOwn(versionFields, secondary)) return false;
             // Old catalog lists can omit the second name from the field map.
             var sourceVersion = versionPaths['ВерсияДанных'];
-            if (!secondary && legacyProjection && table.startsWith('Catalog.') && sourceVersion?.[1] === 'ВерсияДанных' &&
+            if (!secondary && (legacyProjection || !owner.availFields) && table.startsWith('Catalog.') && sourceVersion?.[1] === 'ВерсияДанных' &&
                 listProjectionTable(owner, { projection: versionProjection }, sourceVersion[0])?.toLowerCase() === table.toLowerCase()) return false;
         }
         // A register's slice can use a bilingual catalog header from the query result.
@@ -6999,7 +7078,9 @@ function requiredListFieldUnavailable(ctx, owner, props, field, secondary) {
         var journalFields = owner.selected || (owner.selected = queryFields(journalQuery));
         if (!Object.hasOwn(journalFields, field) && mainTableSelectAll(owner, journalQuery, table) === false) return true;
     }
-    if (!secondary && (field === 'Code' || field === 'Ref') && /^Catalog\.[^.]+$/.test(table)) {
+    // A composition filter over the column ({ГДЕ Т.Ссылка.*}) keeps its standard name whatever the alias.
+    if (!secondary && (field === 'Code' || field === 'Ref') && /^Catalog\.[^.]+$/.test(table) &&
+        !standardFieldFiltered(ctx, owner, field)) {
         var codeQuery = firstUnionPart(lastBatchQuery(props.QueryText[1].s));
         var codePaths = {}, codeAliases = new Set();
         var codeFields = queryFields(codeQuery, codePaths, codeAliases);
@@ -7034,7 +7115,7 @@ function requiredListFieldUnavailable(ctx, owner, props, field, secondary) {
         var selectionQuery = firstUnionPart(lastBatchQuery(props.QueryText[1].s));
         var projection = owner.selected || (owner.selected = queryFields(selectionQuery));
         var primaryName = field.toLowerCase();
-        var localized = legacyProjection ? STD_FIELD_RUSSIAN[field] : null;
+        var localized = legacyProjection || projectedUnderBothNames(owner, STD_FIELD_RUSSIAN[field]) ? STD_FIELD_RUSSIAN[field] : null;
         var alternateName = taskTable && (secondary || localized)?.toLowerCase();
         var projected = Object.keys(projection).some(function (name) {
             var lower = name.toLowerCase();

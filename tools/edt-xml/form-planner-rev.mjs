@@ -1,9 +1,10 @@
 // Planner form attribute, EDT -> Configurator: Attributes/<A>/ExtInfo/PlannerSettings.pnrs ->
 // `<Settings xmlns:pl=… xsi:type="pl:Planner">` of Form.xml. The inverse of form-planner.mjs:
 // the Configurator writes every property, so the defaults EDT omits come back here.
-// Shapes not met in the corpus (explicit colors, fonts, values other than Undefined) fail loudly.
+// Shapes not met in the corpus (values other than Undefined, dimensions) fail loudly.
 import { parseXml } from '../v8-xml.mjs';
 import { kids, kid, attrOf } from './shape.mjs';
+import { uiNode } from './form-rev-values.mjs';
 
 const PL = 'http://v8.1c.ru/8.3/data/planner';
 const CHART = 'http://v8.1c.ru/8.2/data/chart';
@@ -43,10 +44,11 @@ function color(name, e, f, a = []) {
   }
   return unsupported(f);
 }
+/** The font of the planner or of an item: written as the font of a form item (form-rev-values.mjs uiNode). */
 function font(name, e) {
   const f = kid(e, 'font');
-  if (f && attrOf(f, 'type') !== 'core:AutoFont') unsupported('font');
-  return T(name, '', [['kind', 'AutoFont']]);
+  if (!f) return T(name, '', [['kind', 'AutoFont']]);
+  return /^core:(?:FontRef|FontDef|AutoFont)$/.test(attrOf(f, 'type') ?? '') ? uiNode(name, f) : unsupported('font');
 }
 function border(name, e) {
   const b = kid(e, 'border');

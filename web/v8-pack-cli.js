@@ -100,6 +100,12 @@ function describeMobileCompanionSignature(raw, mobile) {
 }
 
 var TEXT = /\.(xml|bsl|txt|html|htm|css|js|json|xsd|wsdl)$/i;
+/* a vendor record of a snapshot: one as it is, several as a non-empty list; null for an empty list */
+function vendorList(value) {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) return [value];
+    return value.length ? value : null;
+}
 function kindOf(file) { return (path.extname(file).slice(1) || '').toLowerCase(); }
 /* the same deflate in the thread pool of libuv: the streams of an external object are deflated side by side */
 function deflateRawAsync(b) {
@@ -140,7 +146,11 @@ function externalNames(dir, rootXml) {
     return names;
 }
 /* a file of an export as the build takes it: text by its extension, bytes otherwise (also read so by web/v8-template-pool.js) */
-function readExportFile(dir, f) { return fs.readFileSync(exportPath(dir, f), TEXT.test(f) ? 'utf8' : null); }
+function readExportFile(dir, f) {
+    var data = fs.readFileSync(exportPath(dir, f), TEXT.test(f) ? 'utf8' : null);
+    if (data === '' && /\.xml$/i.test(f)) throw Object.assign(new Error(f + ': XML: пустой файл'), { code: 'OWN_PACK_XML' });
+    return data;
+}
 /* Platform dumps have CRLF. A detached snapshot describes the original LF positions. */
 function restoreModuleLineEndings(name, data, endings) {
     if (!endings) return data;
@@ -210,7 +220,31 @@ function lazyTree(dir, proof, selectedNames, moduleLineEndings) {
         }
     };
 }
-/* Root XML version selects the platform format. */
+/* Root XML version selects the platform format. A later version than the known ones is not guessed at. */
+function checkExportVersion(files, rootXml) {
+    var root = rootXml || Object.keys(files).find(function (f) { return /^[^/]+\.xml$/.test(f) && f !== 'ConfigDumpInfo.xml'; });
+    var version = root && /<MetaDataObject\b[^>]*?\sversion="([^"]*)"/.exec(String(files[root]).slice(0, 4000))?.[1];
+    var known = /^2\.(\d+)$/.exec(version ?? '2.20');
+    if (!known || Number(known[1]) > 22) {
+        throw Object.assign(new Error('Версия формата выгрузки ' + version + ' (' + root + ') не поддерживается: известны версии до 2.22. Укажите --format, чтобы собрать выгрузку как известный формат.'),
+            { code: 'OWN_PACK_FORMAT' });
+    }
+}
+/* What the export holds must be what the file's extension names: the container of another kind would be built without a word. */
+function checkExportKind(files, kind, rootXml) {
+    var root = kind === 'cf' || kind === 'cfe' ? 'Configuration.xml'
+        : rootXml || Object.keys(files).find(function (f) { return /^[^/]+\.xml$/.test(f) && f !== 'ConfigDumpInfo.xml'; });
+    var text = root && files[root];
+    if (typeof text !== 'string') return;
+    var tag = /<MetaDataObject\b[^>]*>\s*<([\w:]+)/.exec(text)?.[1];
+    if (!tag) return;
+    var actual = { ExternalDataProcessor: 'epf', ExternalReport: 'erf',
+        Configuration: /<ConfigurationExtensionPurpose>|<ObjectBelonging>/.test(text) ? 'cfe' : 'cf' }[tag];
+    var names = { cf: 'конфигурации', cfe: 'расширения', epf: 'внешней обработки', erf: 'внешнего отчёта' };
+    if (actual && actual !== kind) {
+        throw Object.assign(new Error('Выгрузка ' + names[actual] + ' собирается в .' + actual + ', а не в .' + kind + ' (' + root + ').'), { code: 'OWN_PACK_KIND' });
+    }
+}
 function exportFormat(files, rootXml) {
     var root = rootXml || Object.keys(files).find(function (f) { return /^[^/]+\.xml$/.test(f) && f !== 'ConfigDumpInfo.xml'; });
     var head = root ? String(files[root]).slice(0, 2000) : '';
@@ -497,7 +531,7 @@ function preparedOfContext(index) {
  * object (its forms' commands, main types, table sources, …) is read from the binary as the CF parent gives it:
  * the export's Configuration.xml with the adopted objects alone is built into an in-memory CF by our own packing
  * and read back. Named style items can also be referenced without being adopted. */
-async function parentPreparedFromExport(exportDir, format, adoptedKeys, streams) {
+async function parentPreparedFromExport(exportDir, format, adoptedKeys, streams, referencedKeys) {
     var wanted = new Set(adoptedKeys || []);
     if (streams?.size && fs.existsSync(path.join(exportDir, 'ConfigDumpInfo.xml'))) {
         // A snapshot can reference a parent module outside the adopted objects.
@@ -509,7 +543,8 @@ async function parentPreparedFromExport(exportDir, format, adoptedKeys, streams)
     }
     var cfg = fs.readFileSync(path.join(exportDir, 'Configuration.xml'), 'utf8');
     var at = cfg.indexOf('<ChildObjects>'), end = cfg.indexOf('</ChildObjects>', at);
-    var references = new Set(wanted);
+    // An attribute can be of a type the extension does not adopt: the platform takes it by the configuration's id.
+    var references = new Set([...wanted, ...(referencedKeys || [])]);
     if (at >= 0 && end >= 0) {
         for (var style of cfg.slice(at, end).matchAll(/<StyleItem>([^<]+)<\/StyleItem>/g)) {
             references.add('StyleItem.' + style[1].trim());
@@ -664,8 +699,29 @@ function stageOutput(file, write) {
 /* the workers of the template pools stop with the build, whatever its end */
 async function buildDirectory(dir, file, opts, inputFiles) {
     var pools = [];
-    try { return await buildDirectoryWith(dir, file, opts, pools, inputFiles); }
-    finally { pools.forEach(function (pool) { pool.close(); }); }
+    try {
+        var result = await buildDirectoryWith(dir, file, opts, pools, inputFiles);
+        rejectMalformed(dir, file, opts, result.built.notes);
+        return result;
+    } catch (error) {
+        rejectMalformed(dir, file, opts, [error.message].concat(error.notes || []), error);
+        throw error;
+    } finally { pools.forEach(function (pool) { pool.close(); }); }
+}
+/* A cut or broken XML file fails the build and names itself: without this the note or the error tells only what the parser met.
+ * The files are read again only when a message is about XML, so a sound export pays nothing. */
+function rejectMalformed(dir, file, opts, messages, cause) {
+    if (cause?.code === 'OWN_PACK_XML' || !(messages || []).some(function (m) { return /XML: |Malformed XML|ошибки XML/.test(m); })) return;
+    var parseXml = require('./v8-build.js').parseXml, found = null;
+    var names = externalNames(dir, /^cfe?$/.test(kindOf(file)) ? undefined : opts?.root);
+    for (var name of names) {
+        if (!/\.xml$/i.test(name)) continue;
+        try { parseXml(readExportFile(dir, name)); } catch (error) {
+            found ??= name + ': ' + error.message;
+            if (messages.some(function (m) { return m.includes(error.message); })) { found = name + ': ' + error.message; break; }
+        }
+    }
+    if (found) throw Object.assign(new Error(found, { cause: cause }), { code: 'OWN_PACK_XML' });
 }
 async function buildDirectoryWith(dir, file, opts, pools, inputFiles) {
     opts = opts || {};
@@ -701,17 +757,21 @@ async function buildDirectoryWith(dir, file, opts, pools, inputFiles) {
             throw new Error('Некорректная запись версии конфигурации в снимке CF.');
         }
         var guid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+        /* one vendor: an object (a name); several (bsl-build-sources#9): a list of them */
+        var omittedArchives = vendorList(proof.omittedVendorArchive);
         if (proof.omittedVendorArchive !== undefined &&
-            (kind !== 'cf' || proof.vendorStream !== undefined || !Object.hasOwn(proof.files, 'Ext/ParentConfigurations.bin') ||
-             typeof proof.omittedVendorArchive !== 'string' || !new RegExp('^' + guid + '\\.' + guid + '$').test(proof.omittedVendorArchive))) {
+            (kind !== 'cf' || proof.vendorStream !== undefined || !Object.hasOwn(proof.files, 'Ext/ParentConfigurations.bin') || !omittedArchives ||
+             !omittedArchives.every(function (name) { return typeof name === 'string' && new RegExp('^' + guid + '\\.' + guid + '$').test(name); }))) {
             throw new Error('Некорректный пропущенный архив поставщика в снимке CF.');
         }
         if (proof.vendorStream !== undefined) {
-            var vendor = proof.vendorStream;
-            if (kind !== 'cf' || !vendor || typeof vendor.path !== 'string' || !/^Ext\/ParentConfigurations\/[^/]+\.cf$/.test(vendor.path) ||
-                !Object.hasOwn(proof.files, vendor.path) || typeof vendor.name !== 'string' ||
-                !new RegExp('^' + guid + '\\.' + guid + '$').test(vendor.name) || typeof vendor.digest !== 'string' ||
-                !/^[0-9a-f]{64}$/.test(vendor.digest) || typeof vendor.stamp !== 'string' || !new RegExp('^' + guid + '$').test(vendor.stamp)) {
+            var vendors = vendorList(proof.vendorStream);
+            if (kind !== 'cf' || !vendors || !vendors.every(function (vendor) {
+                return vendor && typeof vendor.path === 'string' && /^Ext\/ParentConfigurations\/[^/]+\.cf$/.test(vendor.path) &&
+                    Object.hasOwn(proof.files, vendor.path) && typeof vendor.name === 'string' &&
+                    new RegExp('^' + guid + '\\.' + guid + '$').test(vendor.name) && typeof vendor.digest === 'string' &&
+                    /^[0-9a-f]{64}$/.test(vendor.digest) && typeof vendor.stamp === 'string' && new RegExp('^' + guid + '$').test(vendor.stamp);
+            })) {
                 throw new Error('Некорректная версия потока конфигурации поставщика в снимке CF.');
             }
         }
@@ -1053,6 +1113,8 @@ async function buildDirectoryWith(dir, file, opts, pools, inputFiles) {
     var input = inputFiles ? null : lazyTree(dir, proof, config ? undefined : externalNames(dir, opts.root),
         proof ? proof.moduleLineEndings : opts.moduleLineEndings);
     var files = inputFiles || input.files;
+    checkExportKind(files, kind, opts.root);
+    if (!opts.format) checkExportVersion(files, config ? 'Configuration.xml' : opts.root);
     var format = opts.format || exportFormat(files, config ? null : opts.root), built;
     if (proof && proof.format !== format) throw new Error('Формат сборки отличается от формата снимка версий.');
     /* spreadsheet templates are built ahead in worker threads; a version proof checks every read, so it builds them in place */
@@ -1136,10 +1198,9 @@ async function buildDirectoryWith(dir, file, opts, pools, inputFiles) {
             o.stageParent = async function (relative, name) {
                 var staged = await opts.stageParent(relative, name, proof?.files[relative]);
                 input.markVerified(relative);
-                var vendor = proof?.vendorStream;
-                if (vendor?.path === relative && vendor.name === name && vendor.digest === staged.digest.toString('hex')) {
-                    staged.version = vendor.stamp;
-                }
+                var vendor = (vendorList(proof?.vendorStream) || []).find(function (v) { return v.path === relative && v.name === name; });
+                /* the stream as the snapshot has it: its stamp, and the root's signature may stay */
+                if (vendor && vendor.digest === staged.digest.toString('hex')) { staged.version = vendor.stamp; staged.exact = true; }
                 return staged;
             };
         }
@@ -1181,7 +1242,11 @@ async function buildDirectoryWith(dir, file, opts, pools, inputFiles) {
         var parentIsExport = parentSource && fs.statSync(parentSource).isDirectory();
         if (kind === 'cfe' && opts.prepareParent) o.parentPrepared = await opts.prepareParent(format);
         else if (parentIsExport) o.parentPrepared = await parentPreparedFromExport(parentSource, format, adoptedOfExport(dir),
-            parentStreams.size || opts.describingVersionProof ? parentStreams : undefined);
+            parentStreams.size || opts.describingVersionProof ? parentStreams : undefined,
+            require('./v8-metadata-context.js').wantedOfTexts(Object.keys(files).filter(function (f) { return /\.xml$/i.test(f); }).map(function (f) {
+                var v = files[f];
+                return typeof v === 'string' ? v : v ? Buffer.from(v).toString('utf8') : '';
+            })));
         try {
             if (opts.source) src = openReader(opts.source);
             if (src) o.versionSource = C.openCfReader(src.reader, { checkLayout: opts.requireComplete }).payload;
@@ -1222,7 +1287,7 @@ async function buildDirectoryWith(dir, file, opts, pools, inputFiles) {
     return opts.describingVersionProof ? { built: built, format: format, files: files, parentPayload: o?.parentPrepared?.parentPayload } : { built: built, format: format };
 }
 async function packDir(dir, file, opts) {
-    var staging, stagedFile, stagedFd, output;
+    var staged = [], output;
     function tap(hash) {
         return new Transform({ transform: function (chunk, encoding, done) { hash.update(chunk); done(null, chunk); } });
     }
@@ -1256,8 +1321,9 @@ async function packDir(dir, file, opts) {
             require('./v8-cf-build.js').validateVendorConfiguration(source.reader, relative);
             var folder = path.dirname(path.resolve(file));
             fs.mkdirSync(folder, { recursive: true });
-            staging = fs.mkdtempSync(path.join(folder, '.v8-vendor-'));
-            stagedFile = path.join(staging, 'vendor.deflate');
+            var stage = { dir: fs.mkdtempSync(path.join(folder, '.v8-vendor-')) };
+            staged.push(stage);
+            var stagedFile = stage.file = path.join(stage.dir, 'vendor.deflate');
             function* chunks() {
                 var step = 1 << 22;
                 for (var at = 0; at < source.reader.size; at += step) {
@@ -1273,7 +1339,7 @@ async function packDir(dir, file, opts) {
                 fs.createWriteStream(stagedFile, { flags: 'wx' }));
             await pipeline(...chain);
             if (inputHash && inputHash.digest('hex') !== expectedHash) throw new Error('Выгрузка отличается от снимка: ' + relative);
-            stagedFd = fs.openSync(stagedFile, 'r');
+            var stagedFd = stage.fd = fs.openSync(stagedFile, 'r');
             return { size: fs.fstatSync(stagedFd).size, digest: digest.digest(), read: function (at, count) {
                 return readExact(stagedFd, at, count, stagedFile);
             } };
@@ -1299,9 +1365,11 @@ async function packDir(dir, file, opts) {
         return { bytes: output.size, notes: notes, queryWarnings: built.queryWarnings || [], format: result.format };
     } finally {
         if (output && fs.existsSync(output.temporary)) fs.unlinkSync(output.temporary);
-        if (stagedFd !== undefined) fs.closeSync(stagedFd);
-        if (stagedFile && fs.existsSync(stagedFile)) fs.unlinkSync(stagedFile);
-        if (staging) fs.rmdirSync(staging);
+        for (var stage of staged) {
+            if (stage.fd !== undefined) fs.closeSync(stage.fd);
+            if (stage.file && fs.existsSync(stage.file)) fs.unlinkSync(stage.file);
+            fs.rmdirSync(stage.dir);
+        }
     }
 }
 
@@ -1534,7 +1602,7 @@ function createVersionProof(file, out, destination, projectValues) {
     var details = Object.create(null), options = {};
     var projectedStreams = new Set();
     var projectedDesignReferences = new Map();
-    var vendorStream, omittedVendorArchive, cfContainer, rootDescriptor, vendorVersions = new Map();
+    var vendorStreams = [], omittedVendorArchives = [], cfContainer, rootDescriptor, vendorVersions = new Map();
     function collect(event, field) {
         var entries = details[field] = Object.create(null);
         options[event] = function (name, value) { entries[name] = value; };
@@ -1733,8 +1801,8 @@ function createVersionProof(file, out, destination, projectValues) {
                 }
             }
         };
-        options.onVendorStream = function (path, name, digest) { vendorStream = { path, name, digest }; };
-        options.onOmittedVendorArchive = function (name) { omittedVendorArchive = name; };
+        options.onVendorStream = function (path, name, digest) { vendorStreams.push({ path, name, digest }); };
+        options.onOmittedVendorArchive = function (name) { omittedVendorArchives.push(name); };
         options.onVendorVersion = function (name, stamp) { vendorVersions.set(name, stamp); };
         options.onConfigurationVersion = function (record, stamp) { details.configurationVersion = { record: record, stamp: stamp }; };
         options.onDeletedObjects = function (record) {
@@ -1817,10 +1885,11 @@ function createVersionProof(file, out, destination, projectValues) {
             var proof = { version: external ? 3 : extension ? 2 : 1, format: result.format, files: files };
             if (external) proof.kind = kind;
             else if (!extension) Object.assign(proof, cfContainer);
-            if (vendorStream && vendorVersions.has(vendorStream.name)) {
-                proof.vendorStream = { ...vendorStream, stamp: vendorVersions.get(vendorStream.name) };
-            }
-            if (omittedVendorArchive) proof.omittedVendorArchive = omittedVendorArchive;
+            var stamped = vendorStreams.filter(function (v) { return vendorVersions.has(v.name); })
+                .map(function (v) { return { ...v, stamp: vendorVersions.get(v.name) }; });
+            /* one vendor keeps the snapshot of before: an object, a name */
+            if (stamped.length) proof.vendorStream = stamped.length === 1 ? stamped[0] : stamped;
+            if (omittedVendorArchives.length) proof.omittedVendorArchive = omittedVendorArchives.length === 1 ? omittedVendorArchives[0] : omittedVendorArchives;
             for (var [name, data] of Object.entries(details)) {
                 if (name === 'mobileCompanionSignature' && data === null) proof[name] = null;
                 else if (data && Object.keys(data).length) proof[name] = ['legacyCommandGroups', 'cfLegacyReportStreams', 'cfLegacyFormStreams', 'cfEmptyFormSettingsStreams', 'cfPictureBase64Tails'].includes(name) ? data.sort() : data;
@@ -1866,11 +1935,23 @@ function createVersionProof(file, out, destination, projectValues) {
                 try { fs.writeFileSync(fd, JSON.stringify(proof) + '\n'); }
                 finally { fs.closeSync(fd); }
             } catch (error) {
-                fs.rmSync(target, { force: true });
+                removeTree(target);
                 throw error;
             }
         }
     };
+}
+
+/* fs.rmSync of Node 24 on Windows leaves a path with Cyrillic letters in place without an error: what is left is removed one by one */
+function removeTree(target) {
+    fs.rmSync(target, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    (function remove(item) {
+        var stat = fs.lstatSync(item, { throwIfNoEntry: false });
+        if (!stat) return;
+        if (!stat.isDirectory()) { fs.unlinkSync(item); return; }
+        fs.readdirSync(item).forEach(function (name) { remove(path.join(item, name)); });
+        fs.rmdirSync(item);
+    })(target);
 }
 
 async function unpackComplete(file, out, opts = {}) {
@@ -1936,7 +2017,10 @@ async function unpackComplete(file, out, opts = {}) {
     var parent = digestOnly ? null : fs.realpathSync.native(path.toNamespacedPath(path.dirname(target)));
     var directory = digestOnly ? undefined : path.toNamespacedPath(path.join(parent, path.basename(target)));
     var proof = versionProof === undefined ? null : createVersionProof(file, target, versionProof, true);
-    if (directory) fs.mkdirSync(directory);
+    // An empty folder made by the caller is taken as it is (v8conv gives a temporary one).
+    var existing = directory !== undefined && fs.existsSync(directory);
+    if (existing && fs.readdirSync(directory).length) throw Object.assign(new Error('Каталог выгрузки не пуст: ' + out), { code: 'EEXIST' });
+    if (directory && !existing) fs.mkdirSync(directory);
     var complete = false, files = 0, created = new Set([directory]);
     var names = digestOnly ? new Set() : null, folders = digestOnly ? new Set() : null;
     var present = digestOnly ? new Set() : null;
@@ -2006,7 +2090,10 @@ async function unpackComplete(file, out, opts = {}) {
         complete = true;
         return files;
     } finally {
-        if (!complete && directory) fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+        if (!complete && directory) {
+            removeTree(directory);
+            if (existing) fs.mkdirSync(directory);
+        }
     }
 }
 

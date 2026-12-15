@@ -828,8 +828,61 @@ function extractionPlan(names) {
     });
 }
 
+/* The vendors of Ext/ParentConfigurations.bin ({6, …} of 8.3 and 8.5, {4, …} of 8.2), in the file's order:
+ * [{ id, version, vendor, name }]; [] — not on support; null — a head of another shape. id names the root's stream
+ * that keeps the vendor's .cf. The file is a flat list:
+ *   {6, capabilityOff, vendorCount, <vendor> × vendorCount, <the update defaults>}
+ *   <vendor> = vendorUuid, capabilityOff, configUuid, "version", "vendor", "name", entryCount, <4 values> × entryCount, 0, 0
+ * The last vendor is read from its head alone: its entries are not needed (an ERP has ~180 000 of them). */
+var VENDOR_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+function parentVendors(bytes) {
+    var decode = function (b) { return typeof b === 'string' ? b : new TextDecoder().decode(b); };
+    /* one vendor: its head is in the first bytes, as the export read it before */
+    var text = decode(typeof bytes === 'string' ? bytes : bytes.subarray(0, 4096));
+    var head = /^\uFEFF?\{([46]),\d+,(\d+)(?=[,}])/.exec(text);
+    if (!head) return null;
+    var count = Number(head[2]), at = head[0].length, vendors = [];
+    if (count > 1) text = decode(bytes);
+    /* the next value: a quoted string unquoted, or the text up to the comma; undefined past the list or on a nested one */
+    function next() {
+        if (text[at] !== ',') return undefined;
+        at++;
+        if (text[at] === '"') {
+            var end = at + 1;
+            for (;;) {
+                end = text.indexOf('"', end);
+                if (end < 0) return undefined;
+                if (text[end + 1] !== '"') break;
+                end += 2;
+            }
+            var s = text.slice(at + 1, end).replace(/""/g, '"');
+            at = end + 1;
+            return s;
+        }
+        var stop = at;
+        while (stop < text.length && text[stop] !== ',' && text[stop] !== '}') {
+            if (text[stop] === '{' || text[stop] === '"') return undefined;
+            stop++;
+        }
+        var v = text.slice(at, stop);
+        at = stop;
+        return v;
+    }
+    for (var k = 0; k < count; k++) {
+        var id = next(); next();
+        var configId = next(), version = next(), vendor = next(), name = next(), entries = next();
+        if (!VENDOR_UUID.test(id || '') || !VENDOR_UUID.test(configId || '') || name === undefined || vendor === undefined || version === undefined) return null;
+        vendors.push({ id: id, version: version, vendor: vendor, name: name });
+        if (k === count - 1) break;
+        if (!/^\d+$/.test(entries || '')) return null;
+        for (var e = 4 * Number(entries); e > 0; e--) if (next() === undefined) return null;
+        if (next() !== '0' || next() !== '0') return null;
+    }
+    return vendors;
+}
+
 var api = {
-    LIMITS: LIMITS, formatAt: formatAt, open: open, openCf: openCf, openReader: openReader, openCheckedReader: openCheckedReader, openCfReader: openCfReader, inflate: inflate, deflate: deflate,
+    LIMITS: LIMITS, parentVendors: parentVendors, formatAt: formatAt, open: open, openCf: openCf, openReader: openReader, openCheckedReader: openCheckedReader, openCfReader: openCfReader, inflate: inflate, deflate: deflate,
     checkConfigurationContainer: checkConfigurationContainer,
     layoutOf: layoutOf, write: write, pack: pack, writeWrapped: writeWrapped, extractionPlan: extractionPlan,
     dateToTicks: dateToTicks, ticksToDate: ticksToDate,

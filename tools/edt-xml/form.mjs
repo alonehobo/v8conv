@@ -17,7 +17,7 @@ import { isDcsRecord, dcsItem } from './form-dcs.mjs';
 import { formFiles, splitBaseForm } from './form-files.mjs';
 import { chartFiles } from './form-chart.mjs';
 import { plannerFiles } from './form-planner.mjs';
-import { compatNum, externalDumpMode, formatFor, formatOfXml, modeKeyNum, pickMode, projectModeNum } from './modes.mjs';
+import { compatNum, externalDumpMode, formatFor, formatOfXml, modeKeyNum, pickMode, projectModeNum, isFormat85 } from './modes.mjs';
 
 let attrTypes = new Map();
 
@@ -343,6 +343,8 @@ function node(ctxKey, x, edtName, extKind) {
   const props = formProps(x);
   for (const [i, p] of props.entries()) {
     if (STRUCT.has(p.local)) continue;
+    // The 2.21 dump repeats the server behavior of a field, EDT keeps it once.
+    if (p.local === 'OnMainServerUnavalableBehavior' && props.findIndex((q) => q.local === p.local) < i) continue;
     // Handlers of an extension (Before, After, Override: one <Action callType> each, as the platform dumps them)
     // all go to one container.
     if (plainAction(p) && attrOf(p, 'callType')) {
@@ -527,7 +529,7 @@ function compatOf(root) {
       if (ext) ({ format, compat: n } = ext);
       external = !!ext;
     }
-    compatCache.set(root, { compat: n, mode: projectModeNum(format, n), format85: (format ?? formatFor(n)) >= '2.21', extension, external });
+    compatCache.set(root, { compat: n, mode: projectModeNum(format, n), format85: isFormat85(format ?? formatFor(n)), extension, external });
   }
   return compatCache.get(root);
 }

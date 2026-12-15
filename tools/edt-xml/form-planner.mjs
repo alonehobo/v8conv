@@ -3,7 +3,7 @@
 // Mapping learned from the corpus (Диаграммы: one planner); extend it as new planners appear.
 import { el, serializeEdt } from './xml-write.mjs';
 import { kids, kid, attrOf } from './shape.mjs';
-import { colorDef } from './ui-values.mjs';
+import { colorDef, fontDef } from './ui-values.mjs';
 
 const NS = [['xmlns:xsi', 'http://www.w3.org/2001/XMLSchema-instance'], ['xmlns:core', 'http://g5.1c.ru/v8/dt/mcore'], ['xmlns:planner', 'http://g5.1c.ru/v8/dt/planner/model']];
 
@@ -53,7 +53,7 @@ function node(x, ctx) {
     return el(name, [['xsi:type', v.attrs.find(([k]) => k === 'xsi:type')[1]]], v.children);
   }
   if (attrOf(x, 'nil') === 'true') return el(name, [['xsi:type', 'core:UndefinedValue']]);
-  if (x.local === 'font' && attrOf(x, 'kind') === 'AutoFont') return el(name, [['xsi:type', 'core:AutoFont']]);
+  if (x.local === 'font') { const v = fontDef(x); return el(name, v.attrs, v.children); }
   if (x.local === 'border') return border(name, x);
   if (x.local === 'line') {
     const ch = [];

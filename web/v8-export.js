@@ -1133,6 +1133,18 @@ function legacySettingsVariant(body, v85, scriptVariant, nl) {
                 settings, '\t</settingsVariant>'].join(nl);
         });
 }
+/* A schema stored without settings: the export always writes its default variant (4483 of 4483 schemas of six configurations have one). */
+function defaultSettingsVariant(body, v85, scriptVariant, nl) {
+    if (/^\t<settingsVariant[\s\/>]/m.test(body)) return body;
+    body = body.replace(/(<DataCompositionSchema(?:\s[^<>]*?)?)\s*\/>\s*$/, '$1>' + nl + '</DataCompositionSchema>');
+    var at = body.lastIndexOf('</DataCompositionSchema>');
+    if (at < 0) return body;
+    var namespaces = ['style="http://v8.1c.ru/8.1/data/ui/style"', 'sys="http://v8.1c.ru/8.1/data/ui/fonts/system"',
+        'web="http://v8.1c.ru/8.1/data/ui/colors/web"', 'win="http://v8.1c.ru/8.1/data/ui/colors/windows"'];
+    if (v85) namespaces.unshift('pal="http://v8.1c.ru/8.1/data/ui/colors/palette"');
+    var variant = legacySettingsVariant('\t<defaultSettings' + namespaces.map(function (n) { return ' xmlns:' + n; }).join('') + '/>', v85, scriptVariant, nl);
+    return body.slice(0, at).replace(/\s+$/, '') + nl + variant + nl + body.slice(at);
+}
 function dcsNormalize(s, opts) {
     var v85 = !!(opts && opts.v85);
     var NL = String.fromCharCode(13, 10), TAB = String.fromCharCode(9);
@@ -1313,7 +1325,7 @@ function dcsNormalize(s, opts) {
         var ru = DCS_PARAMETERS_RU[n], rs = sub ? DCS_PARAMETERS_RU[n + '.' + sub] : '';
         return ru && rs !== undefined ? a + ru + (sub ? '.' + rs : '') + z : all;
     });
-    return head + body;
+    return head + defaultSettingsVariant(body, v85, opts?.scriptVariant, NL);
 }
 var DCS_PARAMETERS_RU = {
     /* БП 2.0: details of a cell, the chart of a schema and the totals' placement (58 names of 12 schemas) */

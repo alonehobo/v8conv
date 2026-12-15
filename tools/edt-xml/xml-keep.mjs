@@ -5,9 +5,10 @@
 // an unresolved path, line ends inside texts …), the EDT file it comes back from gets a comment
 // right after its XML declaration:
 //   <!--xml-keep:<base64 of deflated JSON>-->
-// JSON: { v: 2, f: { <dump path>: { s: <hash of the EDT file it comes from>, p: <patch>, o?: 1 } } }.
+// JSON: { v: 2, f: { <dump path>: { s: <hash of the EDT file it comes from>, p: <patch>, o?: 1, b?, w? } } }.
 // A patch turns the lines the converter writes into the dump's lines (a line keeps its CR, so line
-// ends are kept too); p null: the dump has no such file; o: a dump file nothing produces (its whole text).
+// ends are kept too); p null: the dump has no such file; o: a dump file nothing produces (its whole text,
+// or b: its bytes in base64 when it is not text; w: the object it belongs to, deleted together with it).
 // A module (.bsl) cannot hold a comment: its entry goes to the XML file of its owner (keepOwner).
 // EDT -> XML applies the patches: by position while the source EDT file is unchanged (its hash), by the
 // context lines after an edit in EDT; a part that does not fit is a warning and stays as converted.
@@ -17,6 +18,8 @@ import { warn } from './warn.mjs';
 
 const MARK = '<!--xml-keep:';
 const CONTEXT = 2;
+/** Context lines of a part whose two lines on each side are found elsewhere too: as many as make it unique, up to this. */
+const MAX_CONTEXT = 24;
 
 /** Hash of an EDT text without its keep comment. */
 export const bodyHash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
@@ -102,30 +105,76 @@ function diff(a, b) {
   return hunks;
 }
 
+/** Where a run of lines is found in `a`: start positions, in order. The rarest line of the run is looked up first. */
+function finder(a) {
+  const index = new Map();
+  a.forEach((l, i) => { const at = index.get(l); if (at) at.push(i); else index.set(l, [i]); });
+  return (run) => {
+    let rare = -1, at = null;
+    run.forEach((l, k) => { const p = index.get(l) || []; if (!at || p.length < at.length) { at = p; rare = k; } });
+    if (!at) return null; // an empty run is found everywhere
+    return at.map((i) => i - rare).filter((i) => i >= 0 && i + run.length <= a.length && run.every((l, k) => a[i + k] === l));
+  };
+}
+
+/**
+ * The context of a part [lines before, lines after, places]: two lines on each side, more while the same lines stand
+ * elsewhere in the text. Places: 1 when it fits here only, else [which, of how many] (rows alike for a long way).
+ */
+function contextOf(a, at, count, find) {
+  const of = (n) => [a.slice(Math.max(0, at - n), at), a.slice(at + count, at + count + n)];
+  const [before, after] = of(CONTEXT);
+  // The places where the part fits, as positions of the part itself; each more line leaves fewer.
+  const all = (find([...before, ...a.slice(at, at + count), ...after]) || []).map((p) => p + before.length);
+  let others = all.filter((p) => p !== at);
+  if (!others.length) return [before, after, 1];
+  for (let n = CONTEXT + 1; n <= MAX_CONTEXT; n++) {
+    const up = at - n, down = at + count + n - 1;
+    others = others.filter((p) => (up < 0 || a[p - n] === a[up]) && (down >= a.length || a[p + count + n - 1] === a[down]));
+    if (!others.length) return [...of(n), 1];
+  }
+  return [before, after, [all.indexOf(at), all.length]];
+}
+
 /** Produced dump text -> patch to the dump's text (null when equal). */
 export function makePatch(ours, theirs) {
   if (ours === theirs) return null;
   const a = lines(ours), b = lines(theirs);
-  return diff(a, b).map(([at, del, ins]) => [at, del, ins, a.slice(Math.max(0, at - CONTEXT), at), a.slice(at + del.length, at + del.length + CONTEXT)]);
+  const hunks = diff(a, b);
+  const find = a.length ? finder(a) : null;
+  return hunks.map(([at, del, ins]) => [at, del, ins, ...(find ? contextOf(a, at, del.length, find) : [[], [], 1])]);
 }
 
-/** Applies a patch to produced text. `exact`: the EDT file is the one the patch was made for. */
+/**
+ * Applies a patch to produced text. `exact`: the EDT file is the one the patch was made for. After an edit a part goes
+ * where its context is found: the same one of the places as before when their number has not changed, else the nearest,
+ * with a warning.
+ */
 export function applyPatch(ours, patch, exact, file) {
   const a = lines(ours);
-  let failed = 0;
+  let failed = 0, doubtful = 0, find = null;
   // Every part is found in the text as converted (before any part is applied), then applied from the end.
   const found = [];
   let floor = 0, drift = 0;
   for (const h of patch) {
-    const [at, del, , before, after] = h;
+    // `places` is absent in the comments of v8conv 1.0.2 and earlier.
+    const [at, del, , before, after, places] = h;
+    const expected = at + drift;
     const fits = (pos) => pos >= floor && pos + del.length <= a.length && [...before, ...del, ...after].every((l, k) => a[pos - before.length + k] === l);
-    let pos = at + drift;
+    let pos = expected;
     if (!(exact && fits(pos))) {
-      // The nearest position where the context and the replaced lines are found.
-      pos = -1;
-      for (let d = 0; d <= a.length && pos < 0; d++) {
-        if (fits(at + drift + d)) pos = at + drift + d;
-        else if (d && fits(at + drift - d)) pos = at + drift - d;
+      find ??= finder(a);
+      const spots = (b, f) => find([...b, ...del, ...f])?.map((p) => p + b.length) ?? [Math.min(Math.max(floor, expected), a.length)];
+      let all = spots(before, after), [which, count] = Array.isArray(places) ? places : [0, places];
+      if (!all.length && (before.length > CONTEXT || after.length > CONTEXT)) {
+        // An edit beside the part changed the far lines of its context: its nearest lines decide.
+        all = spots(before.slice(-CONTEXT), after.slice(0, CONTEXT));
+        count = undefined;
+      }
+      if (all.length === count && all[which] >= floor) pos = all[which];
+      else {
+        pos = all.filter((p) => p >= floor).reduce((best, p) => (best < 0 || Math.abs(p - expected) <= Math.abs(best - expected) ? p : best), -1);
+        if (all.length > 1 && (count !== undefined || pos !== expected)) doubtful++;
       }
     }
     if (pos < 0) { failed++; continue; }
@@ -135,7 +184,16 @@ export function applyPatch(ours, patch, exact, file) {
   }
   for (const [pos, [, del, ins]] of found.reverse()) a.splice(pos, del.length, ...ins);
   if (failed) warn('guess', 'xml-keep-stale', `${file}: ${failed} of ${patch.length} kept parts did not fit the edited EDT file; written as converted`);
+  if (doubtful) warn('guess', 'xml-keep-ambiguous', `${file}: ${doubtful} of ${patch.length} kept parts fit several places of the edited EDT file; the nearest one is taken`);
   return a.join('');
 }
 
-
+/** The entry of a dump file nothing produces: its text, or its bytes when it is not text. `object`: what it belongs to. */
+export function wholeEntry(buf, object) {
+  const text = buf.toString('utf8');
+  const entry = Buffer.from(text, 'utf8').equals(buf) ? { o: 1, p: makePatch('', text) } : { o: 1, b: buf.toString('base64') };
+  if (object) entry.w = object;
+  return entry;
+}
+/** The bytes of such a file (an empty one has no patch). */
+export const wholeFile = (entry, rel) => (entry.b !== undefined ? Buffer.from(entry.b, 'base64') : Buffer.from(applyPatch('', entry.p || [], true, rel), 'utf8'));

@@ -17,7 +17,9 @@ const require = createRequire(import.meta.url);
 export const C = require('../web/v8-container.js');
 
 export function inflateRawWithExtent(bytes, max) {
-  const r = zlib.inflateRawSync(bytes, { maxOutputLength: Math.max(1, max), info: true });
+  // pieces of the size of the stream: most are a few hundred bytes, and 16 KB by default for each cost more than the inflate
+  const chunkSize = Math.min(1 << 20, Math.max(1024, bytes.length * 8));
+  const r = zlib.inflateRawSync(bytes, { chunkSize, maxOutputLength: Math.max(1, max), info: true });
   return { data: new Uint8Array(r.buffer.buffer, r.buffer.byteOffset, r.buffer.length), extent: r.engine.bytesWritten };
 }
 

@@ -35,7 +35,7 @@ const CHILD_FEATURES = [
   ['AccountingRegister', 'accountingRegisters'], ['ChartOfCalculationTypes', 'chartsOfCalculationTypes'],
   ['CalculationRegister', 'calculationRegisters'], ['BusinessProcess', 'businessProcesses'], ['Task', 'tasks'],
   ['ExternalDataSource', 'externalDataSources'],
-  ['IntegrationService', 'integrationServices'], ['Bot', 'bots'],
+  ['IntegrationService', 'integrationServices'], ['Bot', 'bots'], ['WebSocketClient', 'webSocketClients'], ['PaletteColor', 'paletteColors'],
 ];
 const FEATURE_RANK = new Map(CHILD_FEATURES.map(([t], i) => [t, i]));
 const FEATURE_NAME = new Map(CHILD_FEATURES);
@@ -57,6 +57,8 @@ const DEFAULTS = {
   ConfigurationExtensionCompatibilityMode: 'Version8_5_1',
   // EDT omits DontUse (ЗУП КОРП); Use is written (Розница).
   Version85InterfaceMigrationMode: 'DontUse',
+  // The first literal of an enumeration is never written (value-oracle.mjs, EDT 2026.2).
+  DefaultRunMode: 'Auto', ScriptVariant: 'English', ObjectAutonumerationMode: 'AutoFree',
   // An extension: Patch is not written (148 of 152 extensions of a corpus of extensions); AddOn, Customization are.
   ConfigurationExtensionPurpose: 'Patch',
 };
@@ -153,7 +155,11 @@ export function configurationToEdt({ root, rel = 'Configuration.xml', parts = []
     .map((c) => el('containedObjects', [['classId', kid(c, 'ClassId').text], ['objectId', kid(c, 'ObjectId').text]]));
   const nodes = [];
   let helpAt = -1;
-  for (const p of props.children) {
+  // EDT writes the window mode after the addresses, the dump before the language.
+  const ordered = [...props.children], mode = ordered.findIndex((p) => p.local === 'MainClientApplicationWindowMode');
+  const after = ordered.findIndex((p) => p.local === 'ConfigurationInformationAddress');
+  if (mode >= 0 && after > mode) ordered.splice(after, 0, ...ordered.splice(mode, 1));
+  for (const p of ordered) {
     nodes.push(...property(p, ctx));
     if (p.local === 'IncludeHelpInContents') helpAt = nodes.length;
     if (p.local === 'Comment' || (p.local === 'Synonym' && !kid(props, 'Comment'))) { /* containedObjects follow below */ }

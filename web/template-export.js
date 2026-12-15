@@ -576,7 +576,10 @@ function writeSheet(doc, options, xml, rowRanges, base, chartIds) {
             embedded = stored && TX && TX.embeddedObjectRecord(stored);
             if (stored && !embedded) throw new Error('Экспорт MXL: некорректный встроенный объект ' + embeddedId);
             /* an object with no content (an export holds none: ibcmd 8.3.24 keeps the frame with an empty class, {…,4,…,NIL,0}) */
-            if (!embedded) embedded = null;
+            if (!embedded) {
+                embedded = null;
+                if (options.note) options.note('рисунок-объект ' + embeddedId + ' без содержимого записан пустой рамкой');
+            }
         }
         var c={kids:[],name:'c'};
         ['parameter','detailParameter'].forEach(function(k){if(child(n,k))c.kids.push(child(n,k));});

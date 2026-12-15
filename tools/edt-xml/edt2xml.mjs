@@ -8,10 +8,11 @@ import { warn, warnFile, takeWarnings } from './warn.mjs';
 import path from 'node:path';
 import { listFiles, readFile, writeFile, toXmlText, configuratorEol } from './io.mjs';
 import efs from './edt-fs.mjs';
-import { splitKeep, bodyHash, applyPatch, makePatch } from './xml-keep.mjs';
+import { splitKeep, bodyHash, applyPatch, makePatch, wholeFile } from './xml-keep.mjs';
 import { mdoToXml, projectFormat } from './mdo-rev.mjs';
 import { rightsToXml } from './rights.mjs';
 import { dumpRel } from './layout.mjs';
+import { edtHas } from './select.mjs';
 
 const MODULE = /^(?:Object|Manager|RecordSet|ValueManager|Command|)Module\.bsl$/;
 const CONFIG_MODULE = /^(?:ManagedApplication|OrdinaryApplication|Session|ExternalConnection)Module\.bsl$/;
@@ -33,6 +34,7 @@ const CONVERT = {
 const CONFIG_CONVERT = {
   'Configuration.mdo': 'configuration', 'CommandInterface.cmi': 'cmi', 'MainSectionCommandInterface.cmi': 'cmi',
   'ClientApplicationInterface.cai': 'cai', 'HomePageWorkArea.hpwa': 'hpwa', 'Configuration.distr': 'parent-configurations',
+  'ParentConfigurations.bin': 'parent-configurations-bin',
   'MobileApplicationContent.scc': 'scc',
 };
 
@@ -226,9 +228,13 @@ function restoreKept(src, p, files) {
   for (const [rel, e] of Object.entries(keep.f)) {
     // A dump file nothing produces comes back with the owner itself; others only with the item producing them.
     if (e.o ? owner !== p.rel : !out.has(rel)) continue;
+    if (e.o) {
+      // Its object was deleted in EDT: the file goes with it.
+      if (!e.w || edtHas(src, e.w)) out.set(rel, wholeFile(e, rel));
+      continue;
+    }
     if (e.p === null) { out.delete(rel); continue; }
-    const ours = e.o ? '' : out.get(rel).toString('utf8');
-    out.set(rel, Buffer.from(applyPatch(ours, e.p, e.o || e.s === hash, rel), 'utf8'));
+    out.set(rel, Buffer.from(applyPatch(out.get(rel).toString('utf8'), e.p, e.s === hash, rel), 'utf8'));
   }
   return [...out];
 }

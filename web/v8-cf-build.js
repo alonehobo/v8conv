@@ -33,6 +33,10 @@ var CONFIGURATION_PROPERTY_ALIASES = {
     SynchronousExtensionAndAddInCallUseMode: 'SynchronousPlatformExtensionAndAddInCallUseMode',
     DefaultConstantForm: 'DefaultConstantsForm'
 };
+/* the second names of the root's files, accepted in the states of an extension */
+var CONFIGURATION_STATE_ALIASES = Object.assign({
+    ApplicationModule: 'OrdinaryApplicationModule', MobileClientSign: 'MobileClientSignature', StartPageWorkingArea: 'HomePageWorkArea'
+}, CONFIGURATION_PROPERTY_ALIASES);
 var TYPE_DESCRIPTION = E._.TYPE_DESCRIPTION;
 var SHORTCUT_CODES = { Break: 3, BackSpace: 8, Tab: 9, Enter: 13, Pause: 19, Esc: 27, Space: 32, End: 35, Home: 36, Left: 37, Up: 38, Right: 39, Down: 40, Ins: 45, Del: 46, ',': 188, '-': 189, '.': 190, '`': 192 };
 /* any reference: a type set, AnyIBRef from compatibility 8.3.24 */
@@ -127,6 +131,13 @@ function same(got, want, tag, property) {
         var actualValue = canonicalMetadataXml(actual, tag), wantedValue = canonicalMetadataXml(want, tag);
         if (actualValue !== null && actualValue === wantedValue) return true;
     }
+    /* blank lines between elements, and a list written open with nothing inside, are the same property; spaces are a
+     * value where the element holds a string: a comment or a title of one space */
+    if (typeof want === 'string' && tag !== 'Comment' && /^<[^>]*[^/]>(?:\s*\n\s*)?<|>\s*\n\s*\n\s*</.test(want)) {
+        var hollow = function (xml) { return xml && xml.replace(/<(?!v8:content\b)([\w:]+)((?:\s[^<>]*)?)>(?:\s*\n\s*)?<\/\1>/g, '<$1$2/>'); };
+        var actualTree = hollow(canonicalMetadataXml(actual, tag)), wantedTree = hollow(canonicalMetadataXml(want, tag));
+        if (actualTree !== null && actualTree === wantedTree) return true;
+    }
     if (!['Type', 'Source', 'CommandParameterType'].includes(tag) || typeof want !== 'string') return false;
     function typeNamespace(xml, source) {
         var parsed = source || B.parseXml(xml);
@@ -136,8 +147,8 @@ function same(got, want, tag, property) {
             return !/^(Type|TypeSet|TypeId)$/.test(child.tag) && qualifiers.indexOf(child.tag) < 0;
         })) return xml;
         var entries = node.kids.filter(function (child) { return qualifiers.indexOf(child.tag) < 0; });
-        // The source types of an event subscription form a set.
-        if (tag === 'Source') entries.sort(function (a, b) {
+        // The types of a description form a set: the platform writes them in an order of its own.
+        entries.sort(function (a, b) {
             var left = B._.xmlOf(a, 0), right = B._.xmlOf(b, 0);
             return left < right ? -1 : left > right ? 1 : 0;
         });
@@ -157,7 +168,11 @@ function same(got, want, tag, property) {
                 }
             }
         }
-        var all = node.kids.concat(defaults);
+        /* the qualifiers of a type that is not there are dropped on import */
+        var all = node.kids.filter(function (child) {
+            var type = { NumberQualifiers: 'xs:decimal', StringQualifiers: 'xs:string', DateQualifiers: 'xs:dateTime', BinaryDataQualifiers: 'xs:base64Binary' }[child.tag];
+            return !type || entries.some(function (entry) { return entry.tag === 'Type' && entry.text.trim() === type; });
+        }).concat(defaults);
         var children = entries.concat(qualifiers.flatMap(function (qualifier) {
             return all.filter(function (child) { return child.tag === qualifier; });
         }));
@@ -179,6 +194,8 @@ function setAt(rootv, path, value) {
 function getAt(rootv, path) { var v = rootv; cellPath(path).forEach(function (k) { v = Array.isArray(v) ? v[k] : undefined; }); return v; }
 
 /* the name block {n, {1,0,id}, "Name", synonym, "comment", belong, k, (property, state)×k, extended object, …} */
+/* what tells an adopted object's property is there */
+function statePresence(rule) { return rule && rule.presence && (rule.presence.adopted || rule.presence); }
 function nbPairs(nb) {
     var k = /^\d+$/.test(nb[6]) ? +nb[6] : 0, out = [];
     for (var i = 0; i < k; i++) out.push([nb[7 + 2 * i], nb[8 + 2 * i]]);
@@ -269,7 +286,7 @@ function ownRecordSeed(kind, fmt, belong) {
         return ['1', ['6', NIL, NIL, NIL, NIL, NIL, NIL, ['0', name], ['0', '0'], ['0', '0'], '0', '1'],
             '1', ['437488c0-35e2-11d6-a3c7-0050bae0a776', '0']];
     }
-    if (kind === 'Sequence/Dimension') return [['0', ['2', name, ['Pattern']], ['0', '0'], ['0', '0']], '0'];
+    if (kind === 'Sequence/Dimension') return [['0', ['2', name, [S('Pattern')]], ['0', '0'], ['0', '0']], '0'];
     if (kind === 'XDTOPackage') return ['1', ['1', name, S('')], '0'];
     if (kind === 'WSReference') return ['1', ['2', [S(''), '0'], ['1', ['0', '0', NIL], S(''), ['0'], S(''), '0', '0'], NIL, NIL], '0'];
     if (kind === 'DocumentNumerator') return ['1', ['3', ['0', ['0', '0', NIL], S(''), ['0'], S('')], '1', '9', '0', '1', '1'], '0'];
@@ -334,6 +351,7 @@ function skeleton(fmt, kind, belong, holdout, notes, where, tags, signature) {
         var shape = key.slice(key.indexOf('|') + 1);
         var Rk = ((R().kinds[fmt] || {})[configuration ? 'Configuration' : kind] || {})[shape];
         if (configuration && Rk) Rk = E._.configurationRules(Rk, shape, kind === 'Configuration:cf');
+        else if (belong === '1') Rk = E._.adoptedRules(kind, Rk);
         var knows = !tags || !!Rk && tags.every(function (g) {
             if (g === 'ObjectBelonging' || g === 'ExtendedConfigurationObject') return true;
             var rule = Rk.props[g];
@@ -343,7 +361,7 @@ function skeleton(fmt, kind, belong, holdout, notes, where, tags, signature) {
         /* an adopted object's empty property the shape tells present by a value of its own cannot be written (<Synonym/> of a 57 catalog record) */
         if (knows && tags && tags.empty && Rk && belong === '1') knows = !tags.empty.some(function (g) {
             var r = Rk.props[g], pr = r && r.presence;
-            return !!(pr && (r.path && pr.path.indexOf(r.path + '.') === 0 || pr.path === '@belong' && pr.present.indexOf('1') < 0 && !pr.adopted));
+            return !!(pr && pr.path && !pr.adopted && (r.path && pr.path.indexOf(r.path + '.') === 0 || pr.path === '@belong' && pr.present.indexOf('1') < 0 && !pr.adopted));
         });
         /* nor a property the shape shows only for an own object (an adopted enum value's Synonym: конфигурация А ВариантыОтсчетаДатыПлатежа) */
         if (knows && tags && Rk && belong === '1') knows = !tags.some(function (g) {
@@ -371,7 +389,7 @@ function skeleton(fmt, kind, belong, holdout, notes, where, tags, signature) {
     var adoptedExternalData = belong === '1' && (kind === 'ExternalDataSource' || EXTERNAL_DATA_FORM_OWNERS[kind] ||
         ['Table/Field', 'DimensionTable/Field', 'Cube/Dimension', 'Cube/Resource', 'ExternalDataSource/Function',
             'Table/Command', 'Cube/Command', 'DimensionTable/Command'].indexOf(kind) >= 0);
-    var seed = (belong === '0' || adoptedExternalData) && ownRecordSeed(kind, fmt, belong);
+    var seed = ownRecordSeed(kind, fmt, adoptedExternalData ? belong : '0');
     if (seed) return seed;
     /* an adopted object of a kind the corpus has only as its own (VKDoc of AT: an adopted event subscription): the platform's
      * record with the parent's values left empty — no synonym, event "_", no handler; writeHead fills the name block */
@@ -382,12 +400,19 @@ function skeleton(fmt, kind, belong, holdout, notes, where, tags, signature) {
      * (БСП 3.2: a business process's and a characteristic types chart's sections) */
     if (!signature && arguments[8] !== 'fallback') {
         /* a command of an owner the corpus of the format lacks takes a catalog's (the same record of 8.3 and 8.5, УТ 11: ExchangePlan commands) */
-        var quiet = [], alt = /\/TabularSection$/.test(kind) ? ['Catalog/TabularSection', 'Document/TabularSection'].filter(function (k) { return k !== kind; }).map(function (k) { return [fmt, k]; })
-            : /\/Command$/.test(kind) ? [[fmt === '85' ? '83' : '85', kind]].concat(['Catalog/Command', 'Document/Command'].filter(function (k) { return k !== kind; }).map(function (k) { return [fmt, k]; })) : [];
+        // The flag of an extra dimension has the record of an account's flag.
+        var quiet = [], alt = kind === 'ChartOfAccounts/ExtDimensionAccountingFlag' ? [[fmt, 'ChartOfAccounts/AccountingFlag']]
+            : /\/TabularSection$/.test(kind) ? ['Catalog/TabularSection', 'Document/TabularSection'].filter(function (k) { return k !== kind; }).map(function (k) { return [fmt, k]; })
+            : /\/Command$/.test(kind) ? [[fmt === '85' ? '83' : '85', kind]].concat((kind === 'CalculationRegister/Command' ? ['InformationRegister/Command'] : ['Catalog/Command', 'Document/Command']).filter(function (k) { return k !== kind; }).map(function (k) { return [fmt, k]; })) : [];
         for (var ai = 0; ai < alt.length; ai++) {
             var got = skeleton(alt[ai][0], alt[ai][1], belong, holdout, quiet, where, tags, null, 'fallback');
             if (got) return got;
         }
+    }
+    // The record of an own object serves an adopted one: writeHead marks the belonging, the states say what is exported.
+    if (belong === '1' && !configuration) {
+        var own = skeleton(fmt, kind, '0', holdout, [], where, tags, signature);
+        if (own) return own;
     }
     notes.push(where + ': нет скелета вида ' + kind + (all ? ' с принадлежностью ' + belong : ''));
     return null;
@@ -790,8 +815,20 @@ function accountingStandardAttributes(ctx, props) {
     }
     return set;
 }
-function completeStandardAttributes(kind, el, props, ctx) {
-    var set = STANDARD_ATTRIBUTE_SETS[kind];
+/* a link by type without a path is none, one without an item has the first */
+function completedLinkByType(el) {
+    if (el.tag !== 'LinkByType' || !el.kids.length || kid(el, 'DataPath') && kid(el, 'LinkItem')) return el;
+    return Object.assign({}, el, { text: '', kids: kid(el, 'DataPath') ? el.kids.concat(B.parseXml('<xr:LinkItem>0</xr:LinkItem>')) : [] });
+}
+/* the standard attributes of a standard tabular section, by the section's name */
+var STANDARD_SECTION_SETS = {
+    ExtDimensionTypes: ['TurnoversOnly', 'Predefined', ['ExtDimensionType', SHOW_ERROR], 'LineNumber'],
+    LeadingCalculationTypes: ['Predefined', ['CalculationType', SHOW_ERROR], 'LineNumber'],
+    DisplacingCalculationTypes: ['Predefined', ['CalculationType', SHOW_ERROR], 'LineNumber'],
+    BaseCalculationTypes: ['Predefined', ['CalculationType', SHOW_ERROR], 'LineNumber']
+};
+function completeStandardAttributes(kind, el, props, ctx, sectionSet) {
+    var set = sectionSet || STANDARD_ATTRIBUTE_SETS[kind];
     var given = el.kids.filter(function (item) { return item.tag === 'StandardAttribute'; });
     if (given.length !== el.kids.length) return false;
     if (kind === 'AccountingRegister') {
@@ -806,6 +843,8 @@ function completeStandardAttributes(kind, el, props, ctx) {
         if (registerType === 'Turnovers') set = set.slice(1);
         else if (registerType !== 'Balance') return false;
     }
+    /* the exchange date of a node came with the mode of 8.3.22 */
+    if (kind === 'ExchangePlan' && ctx.configCompatibility > 0 && ctx.configCompatibility < 80322) set = set.slice(1);
     var rows = set.map(function (entry) { return typeof entry === 'string' ? [entry, null] : entry; });
     var names = rows.map(function (row) { return row[0]; });
     /* an additional dimension beyond the chart's count has no platform evidence: the list stays as written, as before */
@@ -823,7 +862,7 @@ function completeStandardAttributes(kind, el, props, ctx) {
             if (item.kids.some(function (property) { return tags.indexOf(property.name) < 0; })) return false;
             lines = lines.map(function (line, j) {
                 var property = item.kids.find(function (p) { return p.name === tags[j]; });
-                return property ? B._.xmlOf(property, 0) : line;
+                return property ? B._.xmlOf(completedLinkByType(property), 0) : line;
             });
         }
         out.push('<xr:StandardAttribute name="' + X._.esc(name) + '">' + lines.join('') + '</xr:StandardAttribute>');
@@ -833,19 +872,8 @@ function completeStandardAttributes(kind, el, props, ctx) {
 }
 /* Apply native XML import defaults to authored table-row attribute blocks.
  * A verified binary export can carry the omission all the way through. */
-function tabularStandardAttributes(el) {
-    var defaults = B.parseXml(E._.defaultStandardAttribute('LineNumber'));
-    if (!el.kids.length) {
-        return B.parseXml('<' + el.name + '>' + E._.defaultStandardAttribute('LineNumber') + '</' + el.name + '>');
-    }
-    var row = el.kids.find(function (item) { return item.attrs.name === 'LineNumber'; });
-    if (!row || kid(row, 'TypeReductionMode')) return el;
-    var out = B.parseXml(B._.xmlOf(el, 0));
-    row = out.kids.find(function (item) { return item.attrs.name === 'LineNumber'; });
-    var tags = defaults.kids.map(function (item) { return item.tag; }), reduction = tags.indexOf('TypeReductionMode');
-    var index = row.kids.findIndex(function (item) { return tags.indexOf(item.tag) > reduction; });
-    row.kids.splice(index < 0 ? row.kids.length : index, 0, kid(defaults, 'TypeReductionMode'));
-    return out;
+function tabularStandardAttributes(el, ctx) {
+    return completeStandardAttributes(null, el, null, ctx, ['LineNumber']) || el;
 }
 function standardAttributeReductionDefaults(el) {
     var needsDefault = function (item) { return item.tag === 'StandardAttribute' && !kid(item, 'TypeReductionMode'); };
@@ -921,6 +949,13 @@ function writeCharacteristics(ctx, rec, el, notes, where) {
 function indexServiceTypes(document, types) {
     var scopes = [];
     (function visit(node) {
+        /* a service's operation or parameter without its type is a string */
+        var untyped = { Operation: 'XDTOReturningValueType', Parameter: 'XDTOValueType' }[node.tag], said = untyped && kid(node, 'Properties');
+        if (said && !kid(said, untyped)) {
+            var type = B.parseXml('<' + untyped + '>xs:string</' + untyped + '>');
+            types.set(type, ['0', S('http://www.w3.org/2001/XMLSchema'), S('string')]);
+            said.kids.push(type);
+        }
         scopes.push(node.attrs);
         if (node.tag === 'XDTOReturningValueType' || node.tag === 'XDTOValueType') {
             var value = text(node), name = /^(?:([^:\s]+):)?([^:\s]+)$/.exec(value);
@@ -963,6 +998,24 @@ function standardAttributeSlot(rec, rule) {
     if (Array.isArray(current) && (current.length === 1 && current[0] === '0' || current.length === 2 && current[0] === '1')) return path;
 }
 
+var STANDARD_TABULAR_TITLES = { ExtDimensionTypes: 'Виды субконто', LeadingCalculationTypes: 'Ведущие виды расчета',
+    DisplacingCalculationTypes: 'Вытесняющие виды расчета', BaseCalculationTypes: 'Базовые виды расчета' };
+/* every part the source says of the standard sections is what the record says; the parts it leaves out are completed */
+function saidTabularSections(said, back) {
+    var doc = back && B.parseXml(back), whole = function (el) { return canonicalMetadataXml(B._.xmlOf(el, 0), el.tag); };
+    return !!doc && kids(said, 'StandardTabularSection').length === said.kids.length && said.kids.every(function (section) {
+        var own = doc.kids.find(function (k) { return k.attrs.name === section.attrs.name; });
+        return own && section.kids.every(function (part) {
+            var shown = kid(own, part.tag);
+            if (!shown) return false;
+            if (part.tag !== 'StandardAttributes') { var a = whole(part); return a !== null && a === whole(shown); }
+            return part.kids.every(function (item) {
+                var row = shown.kids.find(function (k) { return k.attrs.name === item.attrs.name; });
+                return row && item.kids.every(function (p) { var q = kid(row, p.tag), a = whole(completedLinkByType(p)); return q && a !== null && a === whole(q); });
+            });
+        });
+    });
+}
 function writeStandardTabularSections(ctx, rec, sections, notes, where) {
     var table = E._.standardTabularRows(rec);
     if (!table) return;
@@ -970,15 +1023,23 @@ function writeStandardTabularSections(ctx, rec, sections, notes, where) {
     var supplied = kids(sections, 'StandardTabularSection');
     for (var i = 2; i < table.length; i += 2) {
         var row = table[i + 1], section = supplied.find(function (item) { return item.attrs.name === names[table[i]]; });
-        if (!section || !Array.isArray(row) || row[0] !== '3' || row.length < 6 || row.length > 7) continue;
+        if (!Array.isArray(row) || row[0] !== '3' || row.length < 6 || row.length > 7) continue;
+        /* what the source does not say is the platform's, not the template's */
+        var title = STANDARD_TABULAR_TITLES[names[table[i]]];
+        if (title && !(section && kid(section, 'Synonym'))) row[1] = ['1', S(''), S(title)];
+        if (title && !(section && kid(section, 'Comment'))) row[2] = S('');
+        if (title && !(section && kid(section, 'FillChecking'))) row[3] = '0';
+        if (title && !(section && kid(section, 'ToolTip')) && row.length === 7) row[6] = ['0'];
+        if (!section) section = { attrs: {}, kids: [] };
         var synonym = kid(section, 'Synonym'), comment = kid(section, 'Comment'), tooltip = kid(section, 'ToolTip');
         if (synonym) row[1] = INV.loc(synonym);
         if (comment) row[2] = S(recText(comment.text));
         var check = text(section, 'FillChecking');
         if (check === 'DontCheck' || check === 'ShowError') row[3] = check === 'ShowError' ? '1' : '0';
         if (tooltip && (row.length === 7 || kids(tooltip, 'item').length)) row[6] = INV.loc(tooltip);
-        var attrs = kid(section, 'StandardAttributes');
+        var attrs = kid(section, 'StandardAttributes') || !ctx.retainIndexedVersions && B.parseXml('<xr:StandardAttributes/>');
         if (!attrs) continue;
+        if (!ctx.retainIndexedVersions) attrs = completeStandardAttributes(null, attrs, null, ctx, STANDARD_SECTION_SETS[names[table[i]]]) || attrs;
         var want = propLines('<Properties>\n' + B._.xmlOf(attrs, 1) + '\n</Properties>')[attrs.name];
         if (same(E._.CONV.stdattrs(attrs.name, row[5], ctx.exportCtx, attributes), want, attrs.name)) continue;
         var value = standardAttributes(attrs, want, ctx, attributes, notes, where);
@@ -1052,12 +1113,14 @@ function formCatalogHierarchy(ctx) {
 
 // Defaults confirmed by the platform with these properties omitted from XML.
 var CF_DEFAULT_STRING_TYPE = '<v8:Type>xs:string</v8:Type><v8:StringQualifiers><v8:Length>10</v8:Length><v8:AllowedLength>Variable</v8:AllowedLength></v8:StringQualifiers>';
+var CF_DEFAULT_NUMBER_TYPE = '<v8:Type>xs:decimal</v8:Type><v8:NumberQualifiers><v8:Digits>10</v8:Digits><v8:FractionDigits>0</v8:FractionDigits><v8:AllowedSign>Any</v8:AllowedSign></v8:NumberQualifiers>';
 var CF_OBJECT_DEFAULTS = {
     Configuration: {
         UpdateCatalogAddress: '', UseManagedFormInOrdinaryApplication: 'false', UseOrdinaryFormInManagedApplication: 'false',
         AllowedIncomingShareRequestTypes: '', ModalityUseMode: 'DontUse', SynchronousPlatformExtensionAndAddInCallUseMode: 'DontUse',
         InterfaceCompatibilityMode: 'Taxi'
     },
+    Language: { LanguageCode: 'ru1' },
     Catalog: { Hierarchical: 'false', CodeLength: '9', DescriptionLength: '25', DefaultPresentation: 'AsDescription' },
     Document: { UseStandardCommands: 'true', RegisterRecordsDeletion: 'AutoDeleteOnUnpost' },
     DataProcessor: { DefaultForm: '', AuxiliaryForm: '' },
@@ -1129,6 +1192,66 @@ var CF_OBJECT_DEFAULTS = {
         UseStandardCommands: 'true', ChoiceHistoryOnInput: 'Auto', Explanation: ''
     }
 };
+/* What the platform says of a property its source leaves out, every kind (tools/v8-omission-oracle.mjs --stage=minimal): the value of
+ * most kinds, then the kinds that have another one. Without it the property keeps the value of the record the template was taken from. */
+var CF_EMPTY_BY_DEFAULT = new Set(('AccountingFlag Addressing AddressingDimension AuxiliaryChoiceForm AuxiliaryFolderChoiceForm AuxiliaryFolderForm AuxiliaryForm ' +
+    'AuxiliaryListForm AuxiliaryLoadForm AuxiliaryObjectForm AuxiliaryRecordForm AuxiliarySaveForm AuxiliarySettingsForm BaseCalculationTypes BasedOn ' +
+    'CharacteristicExtValues ChartOfAccounts ChoiceForm ChoiceParameterLinks ChoiceParameters CodeMask CommandParameterType ConditionalSeparation Content CurrentPerformer ' +
+    'DataLockFields DataSeparationUse DataSeparationValue DataVersionField DefaultChoiceForm DefaultFolderChoiceForm DefaultFolderForm DefaultForm DefaultListForm ' +
+    'DefaultLoadForm DefaultObjectForm DefaultRecordForm DefaultSaveForm DefaultSettingsForm DefaultVariantForm Description DocumentMap EditFormat Explanation ' +
+    'ExtDimensionAccountingFlag ExtDimensionTypes ExtendedListPresentation ExtendedObjectPresentation ExtendedPresentation ExtendedRecordPresentation ' +
+    'ExternalIntegrationServiceAddress ExternalIntegrationServiceChannelName Format HierarchyNameInDataSource Key LinkByType ListPresentation LocationURL ' +
+    'MainAddressingAttribute MainDataCompositionSchema Mask Numerator ObjectPresentation Owners ParentField Password Picture PresentationField ' +
+    'ReceiveMessageProcessing RecordPresentation RegisterRecords RegisterRecordsMap Schedule ScheduleDate ScheduleLink ScheduleValue ServerURL SettingsStorage Shortcut ' +
+    'ToolTip User VariantsStorage XDTOPackages').split(' '));
+var CF_PROPERTY_DEFAULTS = {
+    ActionPeriod: 'false', ActionPeriodUse: 'false', AllowNull: ['false', { true: 'DimensionTable/Field' }], AuthenticationSeparation: 'DontUse', AutoConnect: 'false',
+    AutoOrderByCode: 'false', AutoUse: 'DontUse', Autonumbering: 'true', AvailabilityForAppearance: 'false', AvailabilityForChoice: 'false', Balance: 'true',
+    BaseDimension: 'false', BasePeriod: 'false', Category: 'NavigationPanel', CheckUnique: 'true', ChoiceDataGetModeOnInputByString: 'Directly',
+    ChoiceFoldersAndItems: 'Items', ChoiceHistoryOnInput: 'Auto', ChoiceMode: 'BothWays', ClientManagedApplication: 'false', ClientOrdinaryApplication: 'true',
+    CodeAllowedLength: 'Variable', CodeLength: '9', CodeSeries: ['WholeCatalog', { WholeChartOfAccounts: 'ChartOfAccounts', WholeCharacteristicKind: 'ChartOfCharacteristicTypes' }],
+    CodeType: 'String', ConfigurationExtensionsSeparation: 'DontUse', Correspondence: 'false',
+    CreateOnInput: ['Auto', { DontUse: 'BusinessProcess ChartOfAccounts ChartOfCalculationTypes ChartOfCharacteristicTypes ExchangePlan Task', Use: 'Catalog Document' }],
+    CreateTaskInPrivilegedMode: 'true',
+    DataHistory: ['Use', { DontUse: 'BusinessProcess Catalog ChartOfAccounts ChartOfCalculationTypes ChartOfCharacteristicTypes Constant Document ExchangePlan InformationRegister Task' }],
+    DataLockControlMode: ['Managed', { Automatic: 'Table ExternalDataSource ExternalDataSource/Table' }], DataSeparation: 'DontUse',
+    DefaultPresentation: ['AsDescription', { AsCode: 'ChartOfAccounts' }], DenyIncompleteValues: 'false', DependenceOnCalculationTypes: 'DontUse',
+    DescriptionLength: ['25', { 40: 'ChartOfCalculationTypes' }], DescriptorFileName: 'ws1.1cws', DistributedInfoBase: 'false', EditType: 'InDialog',
+    EnableTotalsSliceFirst: 'false', EnableTotalsSliceLast: 'false', EnableTotalsSplitting: 'false', ExecuteAfterWriteDataHistoryVersionProcessing: 'false',
+    ExtendedEdit: 'false', ExternalConnection: 'false', FillChecking: 'DontCheck', FillFromFillingValue: 'false', FoldersOnTop: 'true',
+    FullTextSearch: ['Use', { DontUse: 'AccountingRegister AccumulationRegister CalculationRegister InformationRegister' }], FullTextSearchOnInputByString: 'DontUse',
+    Global: 'false', HTTPMethod: 'GET', Hierarchical: 'false', HierarchyType: 'HierarchyFoldersAndItems', IncludeConfigurationExtensions: 'false',
+    IncludeHelpInContents: ['false', { true: 'Subsystem' }], IncludeInCommandInterface: 'true', Indexing: 'DontIndex', LevelCount: '2', LevelNumber: '0',
+    LimitLevelCount: 'false', MainFilter: 'true', MarkNegatives: 'false', Master: 'false', MaxExtDimensionCount: '0', MessageDirection: 'Send', ModifiesData: 'false',
+    MoveBoundaryOnPosting: 'Move', MultiLine: 'false', Nillable: 'false', NumberAllowedLength: 'Variable', NumberLength: '9', NumberPeriodicity: 'Nonperiodical',
+    NumberType: 'String', OnMainServerUnavalableBehavior: 'Auto', OrderLength: '0', ParameterUseMode: 'Single', PasswordMode: 'false', PeriodAdjustmentLength: '0',
+    PostInPrivilegedMode: 'true', Posting: 'Allow', Predefined: ['false', { true: 'Bot' }], PredefinedDataUpdate: 'Auto', Privileged: 'false', PrivilegedGetMode: 'true',
+    QuickChoice: ['Auto', { false: 'Catalog ChartOfAccounts ChartOfCalculationTypes ChartOfCharacteristicTypes ExchangePlan DimensionTable Table', true: 'Enum' }],
+    ReadOnly: 'false', RealTimePosting: 'Allow', RegisterRecordsDeletion: 'AutoDeleteOnUnpost', RegisterRecordsWritingOnPost: 'WriteSelected', RegisterType: 'Balance',
+    Representation: 'Auto', RestartCountOnFailure: '3', RestartIntervalOnFailure: '10', ReturnValue: 'true', ReturnValuesReuse: 'DontUse', ReuseSessions: 'AutoUse',
+    SearchStringModeOnInputByString: 'Begin', SeparatedDataUse: 'Independently', SequenceFilling: 'AutoFill', Server: 'false', ServerCall: 'false', SessionMaxAge: '20',
+    SubordinationUse: 'ToItems', TaskNumberAutoPrefix: 'DontUse', Template: '/*', Timeout: '30', Transactioned: ['true', { false: 'WebService/Operation' }],
+    TransactionsIsolationLevel: 'Auto', TransferDirection: 'In', TypeReductionMode: 'TransformValues', UnpostInPrivilegedMode: 'true',
+    UpdateDataHistoryImmediatelyAfterWrite: 'false', Use: ['ForItem', { true: 'ScheduledJob' }], UseInTotals: 'true', UseOSAuthentication: 'false', UseOSProxy: 'false',
+    UseOneCommand: 'false', UseStandardCommands: ['true', { false: 'Enum DimensionTable Cube' }], UsersSeparation: 'DontUse',
+    Type: [CF_DEFAULT_STRING_TYPE, { [CF_DEFAULT_NUMBER_TYPE]: 'AccountingRegister/Resource AccumulationRegister/Resource CalculationRegister/Resource',
+        '<v8:Type>xs:boolean</v8:Type>': 'ChartOfAccounts/AccountingFlag ChartOfAccounts/ExtDimensionAccountingFlag', '': 'FilterCriterion' }]
+};
+/* XML of the default of a property, or undefined: a property without one is not completed */
+function cfPropertyDefault(ctx, kind, tag, inSection) {
+    if (/^(MinValue|MaxValue|UnfilledParentValue)$/.test(tag)) return '<' + tag + ' xsi:nil="true"/>';
+    var value = (CF_OBJECT_DEFAULTS[kind] || {})[tag];
+    /* an extension's own attribute keeps no history unless it is said to, but for these kinds */
+    if (ctx.ext && tag === 'DataHistory' && (inSection || !/^(?:(?:BusinessProcess|ChartOfAccounts|ChartOfCharacteristicTypes|Task)\/|CommonAttribute$)/.test(kind))) value = 'DontUse';
+    if (value === undefined && tag === 'UsePurposes' && /(^|\/)Form$/.test(kind)) value = CF_OBJECT_DEFAULTS.CommonForm.UsePurposes;
+    if (value === undefined && CF_EMPTY_BY_DEFAULT.has(tag)) value = '';
+    if (value === undefined && Object.hasOwn(CF_PROPERTY_DEFAULTS, tag)) {
+        var rule = CF_PROPERTY_DEFAULTS[tag];
+        value = typeof rule === 'string' ? rule
+            : Object.keys(rule[1]).find(function (v) { return rule[1][v].split(' ').indexOf(kind) >= 0; }) ?? rule[0];
+    }
+    return value === undefined ? undefined : value === '' ? '<' + tag + '/>' : '<' + tag + '>' + value + '</' + tag + '>';
+}
 var CF_DEFAULT_INPUT_FIELDS = {
     Catalog: ['Description', 'Code'], Document: ['Number'], ExchangePlan: ['Description', 'Code'],
     ChartOfCharacteristicTypes: ['Description', 'Code'],
@@ -1148,8 +1271,7 @@ var CF_REQUIRED_OBJECT_PROPERTIES = {
 var CF_COMPATIBILITY_DEFAULT = {
     '83': 'Version8_3_27', '85': 'Version8_5_1', '854': 'Version8_5_4'
 };
-function cfObjectDefaults(ctx, kind, props, rules) {
-    if (!Object.hasOwn(CF_OBJECT_DEFAULTS, kind)) return [];
+function cfObjectDefaults(ctx, kind, props, rules, shown, inSection) {
     var values = kind === 'Configuration' && ctx.ext
         ? { ConfigurationExtensionCompatibilityMode: CF_COMPATIBILITY_DEFAULT[ctx.profile] }
         : Object.assign({}, CF_OBJECT_DEFAULTS[kind]);
@@ -1171,8 +1293,13 @@ function cfObjectDefaults(ctx, kind, props, rules) {
         var value = values[tag];
         return B.parseXml(value === '' ? '<' + tag + '/>' : '<' + tag + '>' + value + '</' + tag + '>');
     });
-    if (/^(Catalog\/Attribute|InformationRegister\/(?:Attribute|Dimension|Resource))$/.test(kind) &&
-        rules.FillValue && !kid(props, 'FillValue')) {
+    /* the rest: what the record shows now came with its template */
+    if (kind !== 'Configuration') Object.keys(rules).forEach(function (tag) {
+        if (kid(props, tag) || Object.hasOwn(values, tag) || !rules[tag].path || rules[tag].path.charAt(0) !== '.' || shown(tag) === null) return;
+        var xml = cfPropertyDefault(ctx, kind, tag, inSection);
+        if (xml !== undefined) defaults.push(B.parseXml(xml));
+    });
+    if (rules.FillValue && !kid(props, 'FillValue') && (/^(Catalog\/Attribute|InformationRegister\/(?:Attribute|Dimension|Resource))$/.test(kind) || shown('FillValue') !== null)) {
         var description = kid(props, 'Type');
         var allowsString = !description || kids(description, 'Type').some(function (type) { return text(type) === 'xs:string'; });
         defaults.push(B.parseXml(allowsString ? '<FillValue xsi:type="xs:string"/>' : '<FillValue xsi:nil="true"/>'));
@@ -1182,6 +1309,37 @@ function cfObjectDefaults(ctx, kind, props, rules) {
         if (Object.hasOwn(CF_STYLE_VALUE_DEFAULTS, type)) defaults.push(B.parseXml(CF_STYLE_VALUE_DEFAULTS[type]));
     }
     return defaults;
+}
+
+/* the values an adopted object's property shows when the XML names its state and no value (checked against the platform, every kind) */
+var ADOPTED_DEFAULTS = {
+    AccountingRegister: { Correspondence: 'false', PeriodAdjustmentLength: '0' },
+    'AccountingRegister/Dimension': { Balance: 'true' },
+    'AccountingRegister/Resource': { Balance: 'true', Type: CF_DEFAULT_NUMBER_TYPE },
+    'AccumulationRegister/Resource': { Type: CF_DEFAULT_NUMBER_TYPE },
+    CalculationRegister: { BasePeriod: 'false' },
+    'CalculationRegister/Resource': { Type: CF_DEFAULT_NUMBER_TYPE },
+    'ChartOfAccounts/AccountingFlag': { Type: '<v8:Type>xs:boolean</v8:Type>' },
+    'ChartOfAccounts/ExtDimensionAccountingFlag': { Type: '<v8:Type>xs:boolean</v8:Type>' },
+    CommonCommand: { Group: '' },
+    DocumentNumerator: { NumberLength: '9' },
+    'ExternalDataSource/Function': { ReturnValue: 'true' }
+};
+function adoptedStateDefaults(ctx, kind, props, rec, rules) {
+    var stored = nbPairs(rec.nb).map(function (pair) { return pair[0]; }), out = [];
+    Object.keys(rules).forEach(function (tag) {
+        var presence = rules[tag].presence && rules[tag].presence.adopted, path = rules[tag].path;
+        // The root's language is the first declared one.
+        if (kind === 'Configuration' && tag === 'DefaultLanguage') return;
+        if (kid(props, tag) || !presence || presence.path.indexOf('@ps:') !== 0 || stored.indexOf(presence.path.slice(4)) < 0 || !path || path.charAt(0) !== '.') return;
+        var value = (ADOPTED_DEFAULTS[kind] || {})[tag];
+        if (value === undefined && kind === 'Configuration' && tag === 'CompatibilityMode') value = CF_COMPATIBILITY_DEFAULT[ctx.profile];
+        if (value === undefined) value = (CF_OBJECT_DEFAULTS[kind] || {})[tag];
+        if (value === undefined && rules[tag].conv === 'type' && tag === 'Type') value = CF_DEFAULT_STRING_TYPE;
+        if (value === undefined && ['loc', 'str', 'ref', 'mdrefs', 'type'].indexOf(rules[tag].conv) < 0) return;
+        out.push(B.parseXml(value ? '<' + tag + '>' + value + '</' + tag + '>' : '<' + tag + '/>'));
+    });
+    return out;
 }
 
 function propertyLoss(ctx, notes, where, property, code, description) {
@@ -1209,16 +1367,19 @@ function resetMobilePermissions(legacy, permissions) {
         });
     }
 }
+/* the purposes by the names of older exports, which the platform still reads */
+var OLDER_PURPOSES = { PersonalComputer: 'PlatformApplication', MobileDevice: 'MobilePlatformApplication' };
 function writeProps(ctx, kind, rec, el, src, notes, where) {
-    var Rk = kindRules(ctx.fmt, kind, rec.sig);
+    var Rk = kindRules(ctx.fmt, kind, rec.sig, ctx);
     if (!Rk) { notes.push(where + ': нет правил формы записи ' + rec.sig); return; }
     if (kind === 'Configuration') Rk = E._.configurationRules(Rk, rec.sig, !ctx.ext);
     if (kind === 'Language') Rk = E._.languageRules(Rk);
     if (kind === 'Constant') Rk = E._.constantRules(Rk, rec.sig);
     if (kind === 'Report') Rk = E._.reportRules(ctx.fmt, Rk, rec.sig, ctx.profile);
     if (kind === 'DocumentJournal') Rk = E._.documentJournalRules(Rk, rec.sig);
+    if (ctx.ext && /^(Configuration|Constant|Report|DocumentJournal)$/.test(kind)) Rk = E._.adoptedRules(kind, Rk, ctx.profile);
     var explicitProps = kid(el, 'Properties'), lines = propLines(src);
-    if (kind === 'Configuration' && !ctx.ext) {
+    if (kind === 'Configuration') {
         // The platform accepts both names on input and writes the canonical name.
         for (var [alias, canonical] of Object.entries(CONFIGURATION_PROPERTY_ALIASES)) {
             var aliases = kids(explicitProps, alias);
@@ -1291,22 +1452,31 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
             propertyLoss(ctx, notes, where, 'InputByString', 'OWN_PACK_UNSUPPORTED_PROPERTY',
                 'при NumberLength=0 не задано свойство InputByString');
         }
-        var defaults = cfObjectDefaults(ctx, kind, props, Rk.props);
+        var defaults = cfObjectDefaults(ctx, kind, props, Rk.props, function (tag) {
+            try { return E._.property(tag, Rk.props[tag], rec, ctxE) ?? null; } catch (e) { return null; }
+        }, where.indexOf('.TabularSection.') >= 0);
         if (defaults.length) {
             props = Object.assign({}, props, { kids: props.kids.concat(defaults) });
             Object.assign(lines, propLines('<Properties>\n' + defaults.map(function (p) { return B._.xmlOf(p, 1); }).join('\n') + '\n</Properties>'));
         }
     }
+    if (ctx.ext && belong === '1' && props) {
+        var unset = adoptedStateDefaults(ctx, kind, props, rec, Rk.props);
+        if (unset.length) {
+            props = Object.assign({}, props, { kids: props.kids.concat(unset) });
+            lines = Object.assign(propLines('<Properties>\n' + unset.map(function (p) { return B._.xmlOf(p, 1); }).join('\n') + '\n</Properties>'), lines);
+        }
+    }
     // A template can carry a custom row-number length. An omitted XML
     // property uses the platform default, independently of that template.
-    if (/\/TabularSection$/.test(kind) && belongOf(ctx, el) === '0' && !kid(props, 'LineNumberLength')) {
+    if (/\/TabularSection$/.test(kind) && !kid(props, 'LineNumberLength')) {
         var lineNumber = Rk.props.LineNumberLength, rowCompatibility = ctx.rowNumberCompatibility;
         var defaultLength = rowCompatibility && rowCompatibility < 80327 ? '5' : '9';
         var defaultLineNumber = '<LineNumberLength>' + defaultLength + '</LineNumberLength>';
         if (lineNumber && lineNumber.conv === 'lit' && lineNumber.path && lineNumber.path.charAt(0) === '.') {
-            if (setAt(rec.root, lineNumber.path, defaultLength)) lines.LineNumberLength = defaultLineNumber;
+            if (setAt(rec.root, lineNumber.path, defaultLength)) { if (belong === '0') lines.LineNumberLength = defaultLineNumber; }
             else notes.push(where + ': нет ячейки default LineNumberLength');
-        } else if (lineNumber && lineNumber.conv === 'const' && lineNumber.value === defaultLineNumber) {
+        } else if (belong === '0' && lineNumber && lineNumber.conv === 'const' && lineNumber.value === defaultLineNumber) {
             lines.LineNumberLength = defaultLineNumber;
         }
     }
@@ -1332,6 +1502,10 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
     }
     (props ? props.kids : []).forEach(function (p) {
         var tag = p.name, rule = Rk.props[tag], want = lines[tag];
+        if (tag === 'UsePurposes' && p.kids.some(function (k) { return Object.hasOwn(OLDER_PURPOSES, text(k)); })) {
+            p = Object.assign({}, p, { kids: p.kids.map(function (k) { return Object.assign({}, k, { text: OLDER_PURPOSES[text(k)] || k.text }); }) });
+            want = propLines('<Properties>\n' + B._.xmlOf(p, 1) + '\n</Properties>')[tag];
+        }
         if (tag === 'ObjectBelonging' || tag === 'ExtendedConfigurationObject' ||
             ctx.ext && ctx.profile === '854' && tag === 'ActionOnConfigurationObjectMissing') return;
         if (tag === E._.EXTENSION_CHANGE_ACTION && ctx.profile === '854' && belongOf(ctx, el) === '1' &&
@@ -1388,13 +1562,14 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
                 }
             }
         }
-        if (!ctx.ext && kind === 'DocumentNumerator' && rec.sig === '3/7' && writeNumeratorProperty(rec, p, notes, where)) return;
+        if (kind === 'DocumentNumerator' && rec.sig === '3/7' && writeNumeratorProperty(rec, p, notes, where)) return;
         if (p.tag === 'Characteristics') { writeCharacteristics(ctx, rec, p, notes, where); return; }
         if (kind === 'WebService' && tag === 'XDTOPackages') { writeServicePackages(ctx, rec, p, notes, where); return; }
         if (tag === 'StandardTabularSections' && (kind === 'ChartOfAccounts' || kind === 'ChartOfCalculationTypes')) {
             writeStandardTabularSections(ctx, rec, p, notes, where);
             // Check the written values instead of the default XML rule.
-            if (rule && same(E._.property(tag, rule, rec, ctxE), want, tag)) return;
+            var sections = rule && E._.property(tag, rule, rec, ctxE);
+            if (sections && (same(sections, want, tag) || saidTabularSections(p, String(sections)))) return;
         }
         if (kind === 'ChartOfAccounts' && /^(BasedOn|DataLockFields)$/.test(tag) && rule && Rk.props.Comment && rule.path === Rk.props.Comment.path) {
             // The learned rule for an empty list cannot use the name block's comment cell.
@@ -1406,7 +1581,7 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
             return;
         }
         if (rule.conv === 'const' || rule.conv === 'unknown') {
-            var checkConstant = ctx.requirePropertyRoundtrip && rule.conv === 'const' && kid(explicitProps, tag);
+            var checkConstant = rule.conv === 'const' && kid(explicitProps, tag);
             var checkMapping = kind === 'Configuration' && tag === 'KeepMappingToExtendedConfigurationObjectsByIDs';
             var unresolvedRoles = rule.conv === 'unknown' && kind === 'Configuration' && tag === 'DefaultRoles' &&
                 kid(explicitProps, tag);
@@ -1432,6 +1607,12 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
             explicitDesignReferences(p, rawRefs);
             // Read back explicit IDs without resolving a name that can shadow the parent reference.
             if (rawRefs.size) ctxE0 = Object.assign(Object.create(ctxE), { rawDesignReferences: rawRefs });
+        }
+        /* from the mode of 8.3.23 the platform imports the tablespaces as not used */
+        if (kind === 'Configuration' && tag === 'DatabaseTablespacesUseMode' && !ctx.ext && !ctx.retainIndexedVersions && text(p) === 'Use' &&
+            !(ctx.configCompatibility > 0 && ctx.configCompatibility < 80323)) {
+            p = B.parseXml('<DatabaseTablespacesUseMode>DontUse</DatabaseTablespacesUseMode>');
+            want = propLines('<Properties>\n' + B._.xmlOf(p, 1) + '\n</Properties>')[p.name];
         }
         /* a configuration object's list as ibcmd completes it (completeStandardAttributes) */
         if (!ctx.ext && !ctx.retainIndexedVersions && rule.conv === 'stdattrs' && kind.indexOf('/') < 0 && belongOf(ctx, el) === '0') {
@@ -1465,7 +1646,7 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
         if (rule.path.charAt(0) === '.') { var b0 = null; try { b0 = E._.property(tag, checkRule, rec, ctxE0); } catch (e) { b0 = null; } if (same(b0, want, tag, p)) return; }
         if (rule.conv === 'stdattrs') {
             if (!ctx.retainIndexedVersions && /\/TabularSection$/.test(kind) && belongOf(ctx, el) === '0') {
-                p = tabularStandardAttributes(p);
+                p = tabularStandardAttributes(p, ctx);
                 want = propLines('<Properties>\n' + B._.xmlOf(p, 1) + '\n</Properties>')[p.name];
             }
             var bagPath = standardAttributeSlot(rec, rule);
@@ -1476,6 +1657,8 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
         }
         else if (tag === 'XDTOReturningValueType' || tag === 'XDTOValueType') {
             v = ctx.serviceTypes.get(p);
+            /* the cell holds the namespace and the name: the prefix of the source is its own */
+            if (v && setAt(rec.root, rule.path, v)) return;
         }
         else if (rule.conv === 'map') {
             var k = rule.over ? mapKey(rule.over, want) : null;
@@ -1487,7 +1670,7 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
                     setAt(rec.root, rule.over.path, keyValue(k));
                 }
             }
-            v = k === null ? (rule.map && rule.map['@ref'] ? ctx.ids[text(p)] : undefined) : keyValue(k);
+            v = k === null ? (rule.map && rule.map['@ref'] ? text(p) || p.kids.length ? ctx.ids[text(p)] : NIL : undefined) : keyValue(k);
         }
         else if (INV[rule.conv]) v = INV[rule.conv](p, ctx, notes, where, rule.path.charAt(0) === '.' ? getAt(rec.root, rule.path) : undefined, rec);
         if (v === undefined) {
@@ -1497,6 +1680,11 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
         if (rule.path.charAt(0) === '@') { notes.push(where + ': свойство ' + tag + ' в ' + rule.path); return; }
         var placed = setAt(rec.root, target, v), back = null;
         try { back = E._.property(tag, checkRule, rec, ctxE0); } catch (e) { back = null; }
+        /* an object named by its id (<DefaultForm>uuid</DefaultForm>) is read back by its name */
+        if (placed && !p.kids.length && UUID.test(text(p)) && typeof back === 'string') {
+            var named = B.parseXml(back);
+            if (named && ctx.ids[text(named)] === text(p).toLowerCase()) return;
+        }
         /* a record too short for the cell: what the export says of such a record may be the same */
         if (!same(back, want, tag, p)) {
             var sensitive = kind === 'WebSocketClient' && /^(Password|Headers|ServerURL|User)$/.test(tag);
@@ -1507,7 +1695,7 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
     writePresence(ctx, Rk, rec, lines, notes, where);
     if (ctx.freshExtensionImport && belong === '1' && kind.endsWith('/Command') && rec.sig.endsWith('>9/13')) {
         // The importer appends property states in XML order. 8.5.4 writes the parent binding first.
-        var commandStates = props.kids.map(function (p) { return Rk.props[p.name]?.presence?.path; })
+        var commandStates = props.kids.map(function (p) { return statePresence(Rk.props[p.name])?.path; })
             .filter(function (state) { return state?.startsWith('@ps:'); })
             .map(function (state) { return state.slice(4); });
         if (ctx.profile === '854') commandStates = [EXTENDED].concat(commandStates.filter(function (id) { return id !== EXTENDED; }));
@@ -1517,7 +1705,7 @@ function writeProps(ctx, kind, rec, el, src, notes, where) {
         orderImportedCatalogStates(ctx, rec, el, Rk);
     }
     if (kind === 'AccumulationRegister' && ctx.freshExtensionImport && belong === '1') {
-        var registerType = Rk.props.RegisterType?.presence?.path;
+        var registerType = statePresence(Rk.props.RegisterType)?.path;
         if (registerType?.startsWith('@ps:')) {
             var moduleNames = R().pstate.names.AccumulationRegister;
             var moduleIds = Object.keys(moduleNames);
@@ -1652,6 +1840,10 @@ function writePresence(ctx, Rk, rec, lines, notes, where) {
         }
         if (want === has) return;
         var pairs = nbPairs(rec.nb), ps = presenceOf(pr);
+        // What the platform always or never shows for an adopted object does not follow the XML.
+        if (ps === pr.adopted && ps.path === '@belong') return;
+        // A state the XML names without a value stays, with the property's default.
+        if (!want && ps === pr.adopted) return;
         // An owned object can export its default even when the input omits the property.
         if (!want && !adoptedRec && (ps.path === '@belong' || ps.belong?.indexOf('0') >= 0)) return;
         if (!want && wantedStates[ps.path]) return;
@@ -1679,7 +1871,11 @@ function writePresence(ctx, Rk, rec, lines, notes, where) {
 
 /* InternalInfo: the ids its template takes from cells go back to them */
 /* the rules of a record; a tabular section of an owner the corpus lacks takes a catalog's, its generated types renamed (БСП 3.2: a business process's) */
-function kindRules(fmt, kind, sig) {
+function kindRules(fmt, kind, sig, ctx) {
+    var Rk = shapeRules(fmt, kind, sig);
+    return ctx && ctx.ext ? E._.adoptedRules(kind, Rk, ctx.profile) : Rk;
+}
+function shapeRules(fmt, kind, sig) {
     var K = R().kinds[fmt] || {}, Rk = (K[kind] || {})[sig];
     if (Rk && (kind === 'Form' || kind === 'CommonForm')) return E._.formDescriptorRules(fmt, Rk, sig, kind);
     /* 8.3 exports a palette color by its name only; the record is 8.5's */
@@ -1748,7 +1944,7 @@ function generatedTypes(ctx, kind, el, owner, tpl) {
 }
 
 function writeInternal(ctx, kind, rec, el, src, owner, notes, where) {
-    var Rk = kindRules(ctx.fmt, kind, rec.sig);
+    var Rk = kindRules(ctx.fmt, kind, rec.sig, ctx);
     var tpl = Rk && (Rk.internalGen || Rk.internal);
     var generated = tpl && generatedTypes(ctx, kind, el, owner, tpl);
     if (generated && generated.length) {
@@ -1826,6 +2022,8 @@ function inferExtendedFiles(ctx, kind, base, propertyIds, pairs) {
     } else if (hasTemplate) add('Template');
 }
 
+// The value types of these objects keep the state the XML names.
+var FREE_TYPE_STATE = { ChartOfCharacteristicTypes: 1, DefinedType: 1, StyleItem: 1, 'ExternalDataSource/Function': 1 };
 /* the name block of a record: id, belonging, the property states the XML names, the extended object */
 function writeHead(ctx, kind, rec, el, notes, where, contentBase) {
     var nb = rec.nb, props = kid(el, 'Properties');
@@ -1848,16 +2046,16 @@ function writeHead(ctx, kind, rec, el, notes, where, contentBase) {
     }
     var adopted = text(props, 'ObjectBelonging') === 'Adopted';
     nb[5] = adopted ? '1' : '0';
-    var PS = R().pstate || {}, names = (PS.names || {})[kind] || {}, states = PS.states || {};
-    var byName = {}; Object.keys(names).forEach(function (id) { byName[names[id]] = id; });
-    var notifyNames = E._.statePropertyNames(kind, kindRules(ctx.fmt, kind, rec.sig), '4'), notifyByName = {};
-    Object.keys(notifyNames).forEach(function (id) { notifyByName[notifyNames[id]] = id; });
-    var byState = {}; Object.keys(states).forEach(function (c) { byState[states[c]] = c; });
+    var byName = E._.adoptedPropertyIds(kind, kindRules(ctx.fmt, kind, rec.sig, ctx), ctx.profile), manualChecks = [];
+    var byState = { Extended: '3', Notify: '4', Checked: ctx.profile === '854' ? '102' : '2' };
+    if (ctx.profile === '854') byState.CheckedAuto = byState.CheckedManual = '2';
     var pairs = [], ii = kid(el, 'InternalInfo'), extValues = [], manualTypeState = false, multiStateType = false;
     kids(ii, 'PropertyState').forEach(function (s) {
-        var pname = text(s, 'Property'), state = text(s, 'State'), st = byState[state], pid = st === '4' ? notifyByName[pname] : byName[pname];
+        var pname = text(s, 'Property'), state = text(s, 'State');
+        if (kind === 'Configuration' && Object.hasOwn(CONFIGURATION_STATE_ALIASES, pname)) pname = CONFIGURATION_STATE_ALIASES[pname];
+        var st = byState[state], pid = byName[pname];
         /* MultiState is stored after the adopted object's id, outside the regular property states. */
-        var typeProperty = E._.extendedTypeProperty(kind, pname);
+        var typeProperty = kind !== 'StyleItem' && E._.extendedTypeProperty(kind, pname);
         if (state === 'MultiState' && typeProperty) {
             var extendedProperty = kid(props, pname);
             var pe = kid(extendedProperty, 'ExtendValue');
@@ -1884,7 +2082,10 @@ function writeHead(ctx, kind, rec, el, notes, where, contentBase) {
             st = '2';
             manualTypeState = state === 'CheckedManual';
         }
+        if (pid && state === 'CheckedManual' && pid !== typeProperty) manualChecks.push(pid);
         if (!pid || !st) { notes.push(where + ': состояние свойства ' + text(s, 'Property') + ' не переводится'); return; }
+        // The platform checks a given type or command group whatever state stands beside it.
+        if (adopted && value && (pname === 'Type' && !FREE_TYPE_STATE[kind] || pname === 'Group') && value.attrs['xsi:type'] !== 'xr:ExtendedProperty') st = '2';
         pairs = pairs.filter(function (p) { return p[0] !== pid; });
         pairs.push([pid, st]);
     });
@@ -1896,7 +2097,7 @@ function writeHead(ctx, kind, rec, el, notes, where, contentBase) {
     if (eco && !pairs.some(function (p) { return p[0] === EXTENDED; })) pairs.unshift([EXTENDED, '2']);
     if (!eco) pairs = pairs.filter(function (p) { return p[0] !== EXTENDED; });
     /* a checked type keeps its state among the property states (пр: СтрокаПланаЗакупок.прВидЗатрат) */
-    var typeTag = kind === 'CommonCommand' ? 'CommandParameterType' : 'Type';
+    var typeTag = E._.typeTagOf(kind);
     var typeElement = kid(props, typeTag);
     var manualTypeCheck = kid(typeElement, 'ManualCheckValue');
     var checkedType = kid(typeElement, 'CheckValue') || kid(typeElement, 'AutoCheckValue') || manualTypeCheck;
@@ -1904,16 +2105,16 @@ function writeHead(ctx, kind, rec, el, notes, where, contentBase) {
         var typeId = E._.extendedTypeProperty(kind, typeTag);
         pairs = pairs.filter(function (p) { return p[0] !== typeId; });
         var multiStateNotify = kid(typeElement, 'NotifyValue')?.attrs['xsi:type'] === 'v8:TypeDescription';
-        if (checkedType || multiStateNotify || kind === 'CommonCommand') pairs.push([typeId, checkedType ? '2' : multiStateNotify ? '4' : '3']);
+        // Types added without a check: the XML import also writes the state, the Designer only for a command.
+        if (checkedType || multiStateNotify || typeTag === 'CommandParameterType' || ctx.freshExtensionImport) pairs.push([typeId, checkedType ? '2' : multiStateNotify ? '4' : '3']);
     }
     // The explicit XML type enables the type check on the adopted object.
     else if (adopted && E._.adoptedTypeNeedsState(kind)) {
         var typeEl = kid(props, 'Type'), hasType = pairs.some(function (p) { return p[0] === E._.EXTENDED_TYPE_PROPERTY; });
         if (typeEl && typeEl.attrs['xsi:type'] !== 'xr:ExtendedProperty' && !hasType) pairs.push([E._.EXTENDED_TYPE_PROPERTY, '2']);
-        if (!typeEl && hasType) pairs = pairs.filter(function (p) { return p[0] !== E._.EXTENDED_TYPE_PROPERTY; });
     }
     // An explicit type on a borrowed style item creates a type check.
-    if (adopted && kind === 'StyleItem' && kid(props, 'Type')) pairs.push([E._.STYLE_ITEM_TYPE_PROPERTY, '2']);
+    if (adopted && kind === 'StyleItem' && kid(props, 'Type') && !pairs.some(function (p) { return p[0] === E._.STYLE_ITEM_TYPE_PROPERTY; })) pairs.push([E._.STYLE_ITEM_TYPE_PROPERTY, '2']);
     if (adopted && (ctx.importExtensionXml || ctx.profile === '854') && kind === 'CommonForm' && kid(props, 'FormType') &&
         !pairs.some(function (p) { return p[0] === E._.FORM_TYPE_PROPERTY; })) {
         pairs.push([E._.FORM_TYPE_PROPERTY, '2']);
@@ -1981,6 +2182,7 @@ function writeHead(ctx, kind, rec, el, notes, where, contentBase) {
             nb[1][0] = '1';
             var checkTypeId = E._.extendedTypeProperty(kind, typeTag);
             var manualProperties = nb.slice(checkCountIndex + 1, actionIndex).filter(function (id) { return id !== checkTypeId; });
+            manualProperties = manualProperties.filter(function (id) { return !manualChecks.includes(id); }).concat(manualChecks);
             if (checkTypeId && (manualTypeState || manualTypeCheck && multiStateType)) manualProperties.push(checkTypeId);
             nb.splice(checkCountIndex, actionIndex - checkCountIndex + 1,
                 String(manualProperties.length), ...manualProperties, String(action));
@@ -2011,7 +2213,7 @@ function orderImportedCatalogStates(ctx, rec, el, rules) {
     var nameToId = Object.fromEntries(Object.entries(propertyNames).map(function (entry) { return [entry[1], entry[0]]; }));
     var predefined = nameToId.Predefined, manager = nameToId.ManagerModule, object = nameToId.ObjectModule;
     var fileStates = [predefined, manager, object];
-    var stateId = function (tag) { return rules.props[tag]?.presence?.path?.slice(4); };
+    var stateId = function (tag) { return statePresence(rules.props[tag])?.path?.slice(4); };
     var order = [EXTENDED].concat(properties.filter(function (property) {
         return checked.has(property.tag);
     }).map(function (property) { return stateId(property.tag); }));
@@ -2069,13 +2271,13 @@ function orderImportedCatalogStates(ctx, rec, el, rules) {
 }
 
 function orderImportedCommonModuleStates(ctx, rec) {
-    var props = kindRules(ctx.fmt, 'CommonModule', rec.sig)?.props;
+    var props = kindRules(ctx.fmt, 'CommonModule', rec.sig, ctx)?.props;
     if (!props) return;
     // The importer writes checked execution settings and the module in their binary order.
     var pairs = nbPairs(rec.nb), present = new Set(pairs.map(function (pair) { return pair[0]; }));
     var propertyIds = R().pstate.names.CommonModule;
     var moduleId = Object.keys(propertyIds).find(function (id) { return propertyIds[id] === 'Module'; });
-    var stateId = function (name) { return name === 'Module' ? moduleId : props[name]?.presence?.path?.slice(4); };
+    var stateId = function (name) { return name === 'Module' ? moduleId : statePresence(props[name])?.path?.slice(4); };
     var order = ['Synonym', 'ReturnValuesReuse', 'ExtendedConfigurationObject', 'Global', 'ClientManagedApplication',
         'Server', 'ExternalConnection', 'ClientOrdinaryApplication', 'ServerCall', 'Module'];
     if (ctx.profile === '854') {
@@ -2096,7 +2298,7 @@ function orderImportedCommonModuleStates(ctx, rec) {
 }
 
 function normalizeImportedRegister(ctx, rec, props) {
-    var rules = kindRules(ctx.fmt, 'InformationRegister', rec.sig)?.props;
+    var rules = kindRules(ctx.fmt, 'InformationRegister', rec.sig, ctx)?.props;
     var period = rules?.InformationRegisterPeriodicity;
     if (period?.conv === 'map' && !kid(props, 'InformationRegisterPeriodicity')) {
         // The descriptor template can hold a cached periodicity even without a check.
@@ -2105,7 +2307,7 @@ function normalizeImportedRegister(ctx, rec, props) {
     }
     if (ctx.profile !== '854') return;
     var writeState = rules?.WriteMode?.presence?.adopted?.path;
-    var periodState = period?.presence?.path;
+    var periodState = statePresence(period)?.path;
     var pairs = nbPairs(rec.nb);
     if (writeState?.startsWith('@ps:') && periodState?.startsWith('@ps:') &&
         pairs.some(function (pair) { return pair[0] === EXTENDED; })) {
@@ -2238,7 +2440,7 @@ function objectStream(ctx, o, notes) {
     }
     if (o.kind === 'CommonForm' && modernFormDescriptor(ctx, o.el)) upgradeFormDescriptor(tree);
     var periodAdjustment = o.kind === 'AccountingRegister' && kid(kid(o.el, 'Properties'), 'PeriodAdjustmentLength');
-    if (!ctx.ext && o.kind === 'AccountingRegister' && tree[1][0] === '22' &&
+    if (o.kind === 'AccountingRegister' && tree[1][0] === '22' &&
         (!periodAdjustment || text(periodAdjustment) === '0')) {
         // Without period adjustment the platform writes the shorter record
         // and omits the PeriodAdjustment standard attribute (code -30).
@@ -2247,13 +2449,19 @@ function objectStream(ctx, o, notes) {
         // The legacy trailing cell does not enable period correction.
         tree[1][29] = '0';
         var attrs = tree[1][24][1];
-        for (var i = 2; i + 2 < attrs.length; i += 3) {
+        for (var i = 2; Array.isArray(attrs) && i + 2 < attrs.length; i += 3) {
             if (Array.isArray(attrs[i]) && attrs[i][0] === '-30') {
                 attrs.splice(i, 3);
                 attrs[1] = String(+attrs[1] - 1);
                 break;
             }
         }
+    }
+    if (ctx.ext && o.kind === 'AccountingRegister' && belong === '1' && tree[1][0] === '21') {
+        // An adopted register names neither its chart of accounts nor correspondence unless its XML does: with
+        // the skeleton's chart left in, ibcmd 8.3.27 and 8.5.1 load the extension and crash on its export.
+        tree[1][18] = NIL;
+        tree[1][20] = '0';
     }
     var rec = E._.recordOf(tree, null, false);
     if (!rec) { notes.push(where + ': в скелете нет блока имени'); return null; }
@@ -2306,7 +2514,7 @@ function objectStream(ctx, o, notes) {
     }
     if (o.kind === 'CommonModule' && ctx.importExtensionXml && rec.nb[5] === '1') {
         var moduleProps = kid(o.el, 'Properties');
-        var moduleRules = kindRules(ctx.fmt, 'CommonModule', rec.sig);
+        var moduleRules = kindRules(ctx.fmt, 'CommonModule', rec.sig, ctx);
         var uncheckedFlags = ctx.freshExtensionImport
             ? ['ClientManagedApplication', 'Server', 'ExternalConnection'] : ['ClientManagedApplication'];
         for (var flag of uncheckedFlags) {
@@ -2553,7 +2761,7 @@ function groupsOf(tree, tags) {
 /* a property of the XML the shape's rules hold as a constant of another value: the shape cannot write it
  * (8.3's newer form descriptor knows no comment or form type, Tormozit) */
 function constMismatch(ctx, kind, tree, el) {
-    var rec = E._.recordOf(tree, null, false), Rk = rec && kindRules(ctx.fmt, kind, rec.sig), props = kid(el, 'Properties');
+    var rec = E._.recordOf(tree, null, false), Rk = rec && kindRules(ctx.fmt, kind, rec.sig, ctx), props = kid(el, 'Properties');
     if (!Rk || !props) return false;
     return props.kids.some(function (p) {
         var rule = Rk.props[p.name];
@@ -2599,7 +2807,7 @@ function recordFor(ctx, kind, el, src, owner, notes, where, ownerKind, original,
         tree = ['1', body, '0'];
     } else if (ctx.freshExtensionImport && DIRECT_MEMBER_COMMAND.test(kind) && belongOf(ctx, el) === '1') {
         tree = ownRecordSeed(kind, ctx.fmt, '1');
-    } else if (!ctx.ext && (ownerKind === 'ExchangePlan/TabularSection' || /^(BusinessProcess|Task|ChartOfAccounts|ChartOfCalculationTypes|ChartOfCharacteristicTypes)\/TabularSection$/.test(ownerKind)) && /\/Attribute$/.test(kind)) {
+    } else if ((!ctx.ext || belongOf(ctx, el) === '0') && (ownerKind === 'ExchangePlan/TabularSection' || /^(BusinessProcess|Task|ChartOfAccounts|ChartOfCalculationTypes|ChartOfCharacteristicTypes)\/TabularSection$/.test(ownerKind)) && /\/Attribute$/.test(kind)) {
         // These sections share the catalog's 8/5 tabular attribute record.
         tree = skeleton(ctx.fmt, 'Catalog/Attribute', '0', ctx.holdout, notes, where, propTags(el), '8/5>27/23>2/3');
     } else if (!ctx.ext && ctx.fmt === '83' && kind === 'Enum/EnumValue' && !kid(kid(el, 'Properties'), 'Color')) {
@@ -2620,13 +2828,13 @@ function recordFor(ctx, kind, el, src, owner, notes, where, ownerKind, original,
         if (ctx.ext && kind === 'Document/Attribute' && ownerKind === 'Document') {
             signature = '6/7>27/23>2/3';
         }
-        if (ctx.freshExtensionImport && ctx.fmt === '83' &&
+        if (ctx.ext &&
             kind === 'ChartOfCalculationTypes/Attribute' && ownerKind === 'ChartOfCalculationTypes') {
             // The plan attribute has a settings tail that the tabular attribute omits.
             signature = '4/7>27/23>2/3';
         }
         if (kind === 'ChartOfCharacteristicTypes/Attribute' && ownerKind === 'ChartOfCharacteristicTypes' &&
-            ctx.importExtensionXml && (ctx.fmt === '83' || ctx.profile === '854') && belongOf(ctx, el) === '1') {
+            ctx.ext && belongOf(ctx, el) === '1') {
             signature = '3/8>27/23>2/3';
         }
         if (kind === 'InformationRegister/Resource' && ctx.importExtensionXml && ctx.profile === '854') {
@@ -2704,18 +2912,18 @@ function recordFor(ctx, kind, el, src, owner, notes, where, ownerKind, original,
     if (ctx.freshMetadataImport && !ctx.retainIndexedVersions && kind === 'Catalog/Attribute' &&
         ownerKind === 'Catalog' && belongOf(ctx, el) === '0' && !kid(props, 'FillValue')) {
         // The importer stores an empty string for an omitted fill value, even for a non-string type.
-        var fillRule = kindRules(ctx.fmt, kind, rec.sig)?.props.FillValue;
+        var fillRule = kindRules(ctx.fmt, kind, rec.sig, ctx)?.props.FillValue;
         if (fillRule) setAt(rec.root, fillRule.path, [S('S'), S('')]);
     }
     if (kind === 'InformationRegister/Resource' && ctx.importExtensionXml && ctx.profile === '854' &&
         rec.nb[5] === '1' && !kid(kid(el, 'Properties'), 'DataHistory')) {
         // The importer leaves data history disabled in the absence of a check.
-        setAt(rec.root, kindRules(ctx.fmt, kind, rec.sig).props.DataHistory.path, '0');
+        setAt(rec.root, kindRules(ctx.fmt, kind, rec.sig, ctx).props.DataHistory.path, '0');
     }
     if (ctx.freshExtensionImport && kind === 'Catalog/Attribute' && ownerKind === 'Catalog/TabularSection' &&
         rec.nb[5] === '1' && rec.sig === '8/5>27/23>2/3') {
         // Fresh imports initialize unchecked properties of inherited table columns separately.
-        var attributeRules = kindRules(ctx.fmt, kind, rec.sig).props;
+        var attributeRules = kindRules(ctx.fmt, kind, rec.sig, ctx).props;
         if (!kid(props, 'ChoiceParameterLinks')) setAt(rec.root, attributeRules.ChoiceParameterLinks.path, ['5006', '0']);
         if (!kid(props, 'DataHistory')) setAt(rec.root, attributeRules.DataHistory.path, '0');
         if (!kid(props, 'Type')) {
@@ -2800,6 +3008,7 @@ function writeMembers(ctx, kind, tree, el, src, ownerName, full, base, notes, wh
         if (hasMembers) {
             writeMembers(ctx, tag, mt, fel, fsrc, name, full + '.' + tag + '.' + name, mbase, notes, mwhere + name);
         }
+        if (tag === 'Recalculation') writeModules(ctx, tag, fel.attrs.uuid, mbase, notes, mwhere + name);
         if (!ctx.onCfDescriptor && EXTERNAL_DATA_FORM_OWNERS[tag]) {
             writeModules(ctx, tag, fel.attrs.uuid, mbase, notes, mwhere + name);
             writeHelp(ctx, fel.attrs.uuid + '.0', mbase + '/Ext/', notes, full + '.' + tag + '.' + name);
@@ -2888,6 +3097,7 @@ function formContent(ctx, id, fdir, full, notes, where, adopted) {
         checkListQuery: ctx.checkListQuery,
         onQueryWarning: function (message) { ctx.queryWarnings.push(where + ': ' + message); },
         freshExtensionImport: ctx.freshExtensionImport,
+        keepLostSources: ctx.retainIndexedVersions,
         preserveOmittedGroupBehavior: ctx.freshExtensionImport && !adopted && ctx.indexedExtensionVersions?.has(id + '.0'),
         format: ctx.fmt, v854: ctx.profile === '854', compat: ctx.declaredCompatibility, configuration: true, configurationId: ctx.configurationId, parseXml: B.parseXml, objectName: owner,
         module: mod != null ? asString(mod).replace(/^﻿/, '') : '',
@@ -2990,6 +3200,8 @@ function originalSpreadsheetObjects(source, stream) {
     } catch (error) { return null; }
 }
 function templateContent(ctx, id, type, dir, name, notes, owner) {
+    // An adopted template may name no type and hold no content of its own.
+    if (!type && !['xml', 'txt', 'bin'].some(function (e) { return ctx.files[dir + 'Ext/Template.' + e] != null; })) return;
     if (type === 'GraphicalSchema') {
         writeFlowchart(ctx, id + '.0', dir + 'Ext/Template', notes);
         return;
@@ -3644,6 +3856,11 @@ function restoreCfCharacteristicPredefinedLayout(ctx, stream, tree, layout) {
     return matchesCfRecord(ctx, stream, legacy) ? legacy : tree;
 }
 
+/* the item's state in an extension as its code, 0 without one */
+function extensionItemState(item) {
+    var name = text(item, 'ExtensionState'), states = E._.PREDEFINED_STATES;
+    return name ? Object.keys(states).find(function (code) { return states[code] === name; }) || null : '0';
+}
 function accountPredefined(ctx, object, codeLength, descriptionLength, fixedCode, indexedEmpty) {
     var props = kid(object.el, 'Properties'), children = kid(object.el, 'ChildObjects');
     var full = object.kind + '.' + object.name;
@@ -3701,10 +3918,11 @@ function accountPredefined(ctx, object, codeLength, descriptionLength, fixedCode
         for (var i = 0; i < items.length; i++) {
             var item = items[i], id = item.attrs.id, accountType = ACCOUNT_TYPE_CODES[text(item, 'AccountType')];
             var offBalance = text(item, 'OffBalance'), account = flags(item, accountFlags, true), dims = dimensionTable(item);
-            if (!UUID.test(id) || accountType === undefined || !/^(true|false)$/.test(offBalance) || !account || !dims || kid(item, 'ExtensionState')) return null;
+            var state = extensionItemState(item);
+            if (!UUID.test(id) || accountType === undefined || !/^(true|false)$/.test(offBalance) || !account || !dims || state === null) return null;
             var row = ['2', String(++ordinal), table.columns[0], predefinedRef(id), predefinedString(item, 'Name'),
                 predefinedString(item, 'Code'), predefinedString(item, 'Description'), [S('N'), accountType],
-                [S('B'), offBalance === 'true' ? '1' : '0'], dims, predefinedString(item, 'Order'), [S('N'), '0']].concat(account);
+                [S('B'), offBalance === 'true' ? '1' : '0'], dims, predefinedString(item, 'Order'), [S('N'), state]].concat(account);
             var nested = rows(kid(item, 'ChildItems'));
             if (!nested) return null;
             if (nested.length > 2) row.push('1', nested);
@@ -3742,7 +3960,7 @@ function writePredefined(ctx, object, base, notes, indexedEmpty) {
     }
     var numericCode = catalog && codeType === 'Number';
     var spec = PREDEFINED_STREAM[object.kind], calculation = !spec.root;
-    if (!doc || doc.tag !== 'PredefinedData' || ctx.ext && !catalog && !characteristic || (!numericCode && codeType !== 'String' && !((characteristic || account) && !codeType)) ||
+    if (!doc || doc.tag !== 'PredefinedData' || (!numericCode && codeType !== 'String' && !((characteristic || account || calculation && ctx.ext) && !codeType)) ||
         !/^\d+$/.test(codeLength) || !/^\d+$/.test(descriptionLength)) {
         notes.push(path + ': не распознан формат предопределённых элементов');
         return;
@@ -3785,18 +4003,11 @@ function writePredefined(ctx, object, base, notes, indexedEmpty) {
     if (!indexedEmpty) types.push([S('N')]);
     var table = predefinedColumns(types, catalog ? 0 : 1);
     var ordinal = calculation ? -1 : 0;
-    /* the item's extension state: a number by the learned codes (cfe 2: AdoptedCheck), 0 without one */
-    function extensionState(item) {
-        var st = kid(item, 'ExtensionState');
-        if (!st) return '0';
-        var codes = ((R().predef || {})[object.kind] || {}).ext || {}, key = Object.keys(codes).find(function (k) { return k.indexOf(ctx.ext ? 'cfe ' : 'cf ') === 0 && codes[k] === text(st); });
-        return key ? key.split(' ')[1] : text(st) === 'Native' ? '0' : null;
-    }
     function rows(parent) {
         var items = kids(parent, 'Item'), list = ['1', String(items.length)];
         for (var i = 0; i < items.length; i++) {
             var item = items[i], id = item.attrs.id, flag = text(item, calculation ? 'ActionPeriodIsBase' : 'IsFolder');
-            var code = kid(item, 'Code'), state = extensionState(item);
+            var code = kid(item, 'Code'), state = extensionItemState(item);
             var codeValue = numericCode ? (code ? text(code) : '0') : '';
             if (!UUID.test(id) || !/^(true|false)$/.test(flag) ||
                 (code && code.attrs['xsi:type'] && code.attrs['xsi:type'] !== (numericCode ? 'xs:decimal' : 'xs:string')) ||
@@ -3871,7 +4082,7 @@ function writeRootPicture(ctx, stream, name, notes) {
 function pictureRecord(ctx, stream, picture, pixel, data) {
     var bytes = asBytes(data), binary = '';
     for (var i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    var flags = [text(picture, 'LoadTransparent') === 'true' ? '1' : '0', '0', pixel ? pixel.attrs.x : '-1', pixel ? pixel.attrs.y : '-1'];
+    var flags = [text(picture, 'LoadTransparent') === 'false' ? '0' : '1', '0', pixel ? pixel.attrs.x : '-1', pixel ? pixel.attrs.y : '-1'];
     var base64 = btoa(binary), encoded = base64.replace(/.{64}(?=.)/g, '$&\r\r\n');
     var prefix = '{1,\r\n' + B.brace(flags) + ',\r\n{\r\n{#base64:' + encoded, suffix = '}\r\n}\r\n}';
     var savedTail = ctx.cfPictureBase64Tails?.has(stream);
@@ -4608,6 +4819,13 @@ function restoreIndexedNameBlock(ctx, tree, expected, nb) {
         }
     }
     if (changed) setPairs(nb, pairs);
+    /* Types added without a check: the Designer keeps no state beside them, the XML import does. */
+    var stated = pairs.filter(function (pair) { return pair[0] !== E._.EXTENDED_TYPE_PROPERTY || pair[1] !== '3'; });
+    if (stated.length !== pairs.length) {
+        setPairs(nb, stated);
+        if (matchesIndexedExtensionStream(ctx, tree, expected) || restoreIndexedNameBlock(ctx, tree, expected, nb)) return true;
+        setPairs(nb, pairs);
+    }
     return false;
 }
 function restoreIndexedOwnedDescriptor(ctx, tree, kind, record, expected) {
@@ -4819,7 +5037,7 @@ function matchesLegacy854Root(ctx, cfgEl, tree, expected) {
     var rec = configurationRecord(tree), nb = rec.nb, states = nbPairs(nb);
     var suffix = 7 + 2 * states.length;
     if (nb[0] !== '4' || nb.length !== suffix + 4 || nb.slice(suffix + 1).join(',') !== '0,0,3') return false;
-    var rules = E._.configurationRules(kindRules(ctx.fmt, 'Configuration', rec.sig), rec.sig);
+    var rules = E._.configurationRules(kindRules(ctx.fmt, 'Configuration', rec.sig, ctx), rec.sig);
     var namesById = E._.statePropertyNames('Configuration', rules, '4');
     var order = ['CommandInterface', 'UsePurposes', 'DefaultLanguage', 'MainSectionCommandInterface',
         'DefaultRunMode', 'DefaultRoles', 'ManagedApplicationModule'];
@@ -5225,6 +5443,14 @@ function checkBuildNotes(check, notes) {
     if (check && notes.length) check(notes);
 }
 
+/* the root of an extension written by hand: what it leaves out is the platform's default */
+function completedExtensionRoot(source) {
+    if (!/<(?:ConfigurationExtensionPurpose|ObjectBelonging)>/.test(source)) return source;
+    return [['ConfigurationExtensionPurpose', 'Customization'], ['KeepMappingToExtendedConfigurationObjectsByIDs', 'true']].reduce(function (xml, row) {
+        return xml.indexOf('<' + row[0]) >= 0 ? xml : xml.replace(/<Properties>(\s*)(?=<)/, '$&<' + row[0] + '>' + row[1] + '</' + row[0] + '>$1');
+    }, source);
+}
+
 function buildConfiguration(files, opts) {
     opts = opts || {};
     var P = B.parseXml, notes = [];
@@ -5232,6 +5458,7 @@ function buildConfiguration(files, opts) {
     kids = function (el, tag) { return el ? el.kids.filter(function (k) { return k.tag === tag; }) : []; };
     text = function (el, tag) { var k = tag ? kid(el, tag) : el; return k ? k.text.trim() : ''; };
     var cfgSrc = descriptorSource(files['Configuration.xml']);
+    if (cfgSrc && !opts.versionSource) cfgSrc = completedExtensionRoot(cfgSrc);
     var cfgDoc = P(cfgSrc), cfgEl = kid(cfgDoc, 'Configuration');
     if (!cfgEl) return Promise.reject(new Error('Нет Configuration.xml'));
     var cprops = kid(cfgEl, 'Properties');
@@ -5337,12 +5564,15 @@ function buildConfiguration(files, opts) {
     ctx.configCompatibility = configMode ? +configMode[1] * 10000 + +configMode[2] * 100 + +configMode[3] : 0;
     if (!ext && profile === '854' && !kid(cprops, 'CompatibilityMode')) ctx.configCompatibility = 80504;
     ctx.version = cm ? String(+cm[1] * 10000 + +cm[2] * 100 + +cm[3]) : '80327';
+    // An extension that controls the configuration's own mode is written by that mode (ERP extensions: 8.3.12 of 8.3.27).
+    var fileVersion = ext && configMode ? String(ctx.configCompatibility) : ctx.version;
     // Row-number defaults follow the declared mode, not later reference-name
     // adjustments to the binary format version.
     ctx.rowNumberCompatibility = ext ? cm ? +ctx.version : 0 : ctx.configCompatibility;
     var declaredCompatibility = ctx.configCompatibility || (cm ? +ctx.version : 0);
     ctx.declaredCompatibility = declaredCompatibility;
     var ib = Object.keys(files).some(function (k) { return /\.xml$/.test(k) && k.indexOf('/Ext/') < 0 && typeof files[k] === 'string' && files[k].indexOf('cfg:AnyIBRef') >= 0; });
+    ctx.version = fileVersion;
     if (ib && +ctx.version < 80324) ctx.version = '80324';
     /* an export without a compatibility mode (of a file 8.2 wrote) that names any reference AnyRef: a version before 8.3.24 keeps that name */
     else if (!cm && !ib && Object.keys(files).some(function (k) { return /\.xml$/.test(k) && typeof files[k] === 'string' && files[k].indexOf('cfg:AnyRef<') >= 0; })) ctx.version = '80323';
@@ -5759,7 +5989,7 @@ function editDescriptorComment(ctx, stream, before, after) {
     var readOriginal = ctx.ext ? ctx.originalExtensionRecord : ctx.originalRecord;
     var tree = readOriginal(stream.name);
     var record = kind === 'Configuration' ? configurationRecord(tree) : tree && E._.recordOf(tree, stream.name, false);
-    var rules = record && kindRules(ctx.fmt, kind, record.sig);
+    var rules = record && kindRules(ctx.fmt, kind, record.sig, ctx);
     if (rules && kind === 'Configuration') rules = E._.configurationRules(rules, record.sig);
     var rule = rules && rules.props.Comment, ctxE = ctx.exportCtx;
     if (!rule || rule.conv !== 'str' || !isStr(record.nb[4]) || getAt(tree, rule.path) !== record.nb[4] ||
@@ -5826,46 +6056,53 @@ async function editedConfigurationStreams(ctx, payload, zlib, streams) {
     }
 }
 
-/* the supported configuration Ext/ParentConfigurations/<name>.cf: the root's stream named by the id in the head of ParentConfigurations.bin
- * (the reverse of the export's parentConfiguration); it is kept deflated once more, in 8.2 ({4, …}) and in 8.3/8.5 ({6, …}) alike
- * (UNF85.cf, конфигурация Б.cf of the platform: the stream inflated twice is the export's .cf byte for byte) */
-function parentConfigurationStream(ctx, rootId, files, notes, stageParent, omittedArchive) {
+/* the supported configurations Ext/ParentConfigurations/<name>.cf, one per vendor: the root's stream named by the vendor's id in
+ * ParentConfigurations.bin (V8Container.parentVendors; the reverse of the export's parentConfiguration); it is kept deflated once more,
+ * in 8.2 ({4, …}) and in 8.3/8.5 ({6, …}) alike (UNF85.cf, конфигурация Б.cf of the platform: the stream inflated twice is the export's .cf
+ * byte for byte). omittedArchives: the vendor streams a native save left out of an unindexed container (a name or a list). */
+function parentConfigurationStream(ctx, rootId, files, notes, stageParent, omittedArchives) {
     var head = files['Ext/ParentConfigurations.bin'];
     var vendorFiles = Object.keys(files).filter(function (file) { return /^Ext\/ParentConfigurations\/.+\.cf$/i.test(file); });
     if (head == null) {
         if (vendorFiles.length) notes.push('Родительская конфигурация: отсутствует заголовок Ext/ParentConfigurations.bin для ' + vendorFiles[0]);
         return;
     }
-    var m = /^﻿?\{([46]),\d+,(\d+),([0-9a-f-]{36}),\d+,[0-9a-f-]{36},"(?:[^"]|"")*","(?:[^"]|"")*","((?:[^"]|"")*)"/.exec(new TextDecoder().decode(asBytes(head).subarray(0, 4096)));
-    /* the cells around the count are flags, 0 or 1 alike (ERP_DESIGNER, УТ 11, БП: 1 with the vendor's .cf kept) */
-    if (!m || m[2] !== '1') {
+    var vendors = C.parentVendors(asBytes(head));
+    if (!vendors || !vendors.length) {
         if (vendorFiles.length)
             notes.push('Родительская конфигурация: заголовок ParentConfigurations.bin не описывает файл ' + vendorFiles[0]);
         return;
     }
-    var relative = 'Ext/ParentConfigurations/' + C.extractionPlan([m[4].replace(/""/g, '"') + '.cf'])[0].file;
-    var name = rootId + '.' + m[3];
-    if (!vendorFiles.includes(relative)) {
-        if (!vendorFiles.length && omittedArchive === name) return;
-        notes.push('Родительская конфигурация: отсутствует файл ' + relative + ', указанный в ParentConfigurations.bin');
-        return;
-    }
-    var extra = vendorFiles.find(function (file) { return file !== relative; });
-    if (extra) {
-        notes.push('Родительская конфигурация: ParentConfigurations.bin не описывает файл ' + extra);
-        checkBuildNotes(ctx.checkNotes, notes);
-    }
-    if (!ctx.ext && stageParent) return stageParent(relative, name).then(function (staged) {
-        ctx.streams.push({ name: name, staged: staged });
+    var plan;
+    try { plan = C.extractionPlan(vendors.map(function (v) { return v.name + '.cf'; })); }
+    catch (e) { notes.push('Родительская конфигурация: ' + e.message); return; }
+    var omitted = [].concat(omittedArchives || []);
+    var wanted = vendors.map(function (v, k) { return { relative: 'Ext/ParentConfigurations/' + plan[k].file, name: rootId + '.' + v.id }; });
+    var present = wanted.filter(function (w) {
+        if (vendorFiles.includes(w.relative)) return true;
+        if (!vendorFiles.length && omitted.includes(w.name)) return false;
+        notes.push('Родительская конфигурация: отсутствует файл ' + w.relative + ', указанный в ParentConfigurations.bin');
+        return false;
     });
-    var file = files[relative];
-    if (file == null) return;
-    var bytes = asBytes(file);
-    validateVendorConfiguration({ size: bytes.length, read: function (at, count) { return bytes.subarray(at, at + count); } }, relative);
-    var zlib = req && req('node:zlib');
-    if (!zlib) { notes.push('Родительская конфигурация: нет сжатия'); return; }
-    bytes = new Uint8Array(zlib.deflateRawSync(Buffer.from(bytes), { level: 6 }));
-    ctx.streams.push({ name: name, bytes: bytes });
+    var extra = vendorFiles.find(function (file) { return !wanted.some(function (w) { return w.relative === file; }); });
+    if (extra) notes.push('Родительская конфигурация: ParentConfigurations.bin не описывает файл ' + extra);
+    if (present.length < wanted.length || extra) checkBuildNotes(ctx.checkNotes, notes);
+    return present.reduce(function (chain, w) {
+        return chain.then(function () { return vendorStream(w.relative, w.name); });
+    }, Promise.resolve());
+    function vendorStream(relative, name) {
+        if (!ctx.ext && stageParent) return stageParent(relative, name).then(function (staged) {
+            ctx.streams.push({ name: name, staged: staged });
+        });
+        var file = files[relative];
+        if (file == null) return;
+        var bytes = asBytes(file);
+        validateVendorConfiguration({ size: bytes.length, read: function (at, count) { return bytes.subarray(at, at + count); } }, relative);
+        var zlib = req && req('node:zlib');
+        if (!zlib) { notes.push('Родительская конфигурация: нет сжатия'); return; }
+        bytes = new Uint8Array(zlib.deflateRawSync(Buffer.from(bytes), { level: 6 }));
+        ctx.streams.push({ name: name, bytes: bytes });
+    }
 }
 
 function validateVendorConfiguration(reader, relative) {
@@ -6100,7 +6337,11 @@ function reproduceExtensionConfigInfo(bytes, sha256) {
 
 function restoreCfRootPointer(entries, opts, rootId, deflate) {
     var digests = opts.cfStreamDigests;
-    if (!opts.cfRootSignature || !digests?.root || Object.keys(digests).length !== entries.length) return;
+    if (!opts.cfRootSignature || !digests?.root) return;
+    // A vendor's configuration is staged in a file, not held, and its digest is the snapshot's vendorStream
+    // (cfStreamDigests leaves it out): exact when the staged stream matched it.
+    var exactStaged = entries.filter(function (entry) { return !entry.data && entry.exact && !digests[entry.name]; });
+    if (Object.keys(digests).length + exactStaged.length !== entries.length) return;
     var crypto = req('node:crypto');
     function hash(bytes) { return crypto.createHash('sha256').update(bytes).digest('hex'); }
     var root = entries.find(function (entry) { return entry.name === 'root'; });
@@ -6111,7 +6352,7 @@ function restoreCfRootPointer(entries, opts, rootId, deflate) {
     if (hash(packed) !== digests.root[1]) return;
     // The signature belongs to the original streams. Preserve it only for an exact reconstruction.
     if (entries.every(function (entry) {
-        return entry === root || (entry.data && hash(entry.data) === digests[entry.name]?.[1]);
+        return entry === root || (entry.data ? hash(entry.data) === digests[entry.name]?.[1] : exactStaged.includes(entry));
     })) root.data = packed;
 }
 

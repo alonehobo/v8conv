@@ -18,7 +18,7 @@ import { unfold85 } from './form-rev-85.mjs';
 import { warn } from './warn.mjs';
 import { isExtensionProject, pictureTransparent } from './mdo-ext.mjs';
 import { makePathMarker } from './form-paths.mjs';
-import { formatOfProject, pickMode, projectModeNum, useAnyRefOf } from './modes.mjs';
+import { formatOfProject, pickMode, projectModeNum, isFormat85, useAnyRefOf } from './modes.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let rev = null;
@@ -217,7 +217,7 @@ function rootAttrsOf(src) {
 }
 /** The root in the XML format of the project's platform: 8.5 (2.21) adds the palette namespace after lf. */
 function rootAttrsIn(attrs, format) {
-  if (format < '2.21') return attrs;
+  if (!isFormat85(format)) return attrs;
   const out = attrs.map(([k, v]) => (k === 'version' ? [k, format] : [k, v]));
   if (!out.some(([k]) => k === 'xmlns:pal')) {
     const i = out.findIndex(([k]) => k === 'xmlns:lf');
@@ -848,11 +848,11 @@ export function formToXml({ src, rel }) {
   projectCompat = compatOfProject(src);
   const format = formatOfProject(src, projectCompat);
   projectMode = projectModeNum(format, projectCompat);
-  projectV85 = format >= '2.21';
+  projectV85 = isFormat85(format);
   const dir = path.join(src, ...rel.split('/').slice(0, -1));
   const edt = parseXml(fs.readFileSync(path.join(src, ...rel.split('/')), 'utf8'));
   // A project of the 8.5 platform (format 2.21) keeps the 8.5 forms of properties, whatever its compatibility mode.
-  if (format >= '2.21') unfold85(edt);
+  if (isFormat85(format)) unfold85(edt);
   const extra = (p) => {
     const f = path.join(dir, ...p.split('/'));
     return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;

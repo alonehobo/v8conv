@@ -3,7 +3,7 @@
 // .cai / .hpwa / .scc / .distr -> Ext/*.xml|bin.
 // Each converter: ({ src, rel }) => [{ path, data }] (rel = EDT path under src, path = dump-relative).
 // Values the forward drops (false, empty, defaults) are restored from the property tables below.
-import { compatNum, formatOfProject } from './modes.mjs';
+import { compatNum, formatOfProject, isFormat85 } from './modes.mjs';
 // EDT-side reads go through edt-fs.mjs: the single-pass keep answers them from memory.
 import fs from './edt-fs.mjs';
 import path from 'node:path';
@@ -64,7 +64,7 @@ const FEATURE_TAG = {
 const CHILD_ORDER = ['Language', 'Subsystem', 'StyleItem', 'Style', 'CommonPicture', 'SessionParameter', 'Role', 'CommonTemplate',
   'FilterCriterion', 'CommonModule', 'CommonAttribute', 'ExchangePlan', 'XDTOPackage', 'WebService', 'HTTPService', 'WSReference',
   'WebSocketClient', 'EventSubscription', 'ScheduledJob', 'SettingsStorage', 'FunctionalOption', 'FunctionalOptionsParameter',
-  'DefinedType', 'Bot', 'CommonCommand', 'CommandGroup', 'Constant', 'CommonForm', 'Catalog', 'Document', 'DocumentNumerator',
+  'DefinedType', 'Bot', 'PaletteColor', 'CommonCommand', 'CommandGroup', 'Constant', 'CommonForm', 'Catalog', 'Document', 'DocumentNumerator',
   'Sequence', 'DocumentJournal', 'Enum', 'Report', 'DataProcessor', 'InformationRegister', 'AccumulationRegister',
   'ChartOfCharacteristicTypes', 'ChartOfAccounts', 'AccountingRegister', 'ChartOfCalculationTypes', 'CalculationRegister',
   'BusinessProcess', 'Task', 'ExternalDataSource', 'IntegrationService'];
@@ -72,7 +72,7 @@ const CHILD_ORDER = ['Language', 'Subsystem', 'StyleItem', 'Style', 'CommonPictu
 /** Properties in Configurator order. Kinds: t text, b boolean (default false), l localized, c compatibility, e enum + default, r list. */
 const PROPS = [
   ['Name', 't'], ['Synonym', 'l'], ['Comment', 't'], ['NamePrefix', 't'], ['ConfigurationExtensionCompatibilityMode', 'c', 'Version8_5_1'],
-  ['DefaultRunMode', 't'], ['UsePurposes', 'purposes'], ['ScriptVariant', 'e', 'English'], ['DefaultRoles', 'r'], ['Vendor', 't'],
+  ['DefaultRunMode', 'e', 'Auto'], ['UsePurposes', 'purposes'], ['ScriptVariant', 'e', 'English'], ['DefaultRoles', 'r'], ['Vendor', 't'],
   ['Version', 't'], ['UpdateCatalogAddress', 't'], ['IncludeHelpInContents', 'b'], ['UseManagedFormInOrdinaryApplication', 'b'],
   ['UseOrdinaryFormInManagedApplication', 'b'], ['AdditionalFullTextSearchDictionaries', 'r'], ['CommonSettingsStorage', 't'],
   ['ReportsUserSettingsStorage', 't'], ['ReportsVariantsStorage', 't'], ['FormDataSettingsStorage', 't'],
@@ -80,14 +80,20 @@ const PROPS = [
   ['DefaultReportVariantForm', 't'], ['DefaultReportSettingsForm', 't'], ['DefaultReportAppearanceTemplate', 't'],
   ['DefaultDynamicListSettingsForm', 't'], ['DefaultSearchForm', 't'], ['DefaultDataHistoryChangeHistoryForm', 't'],
   ['DefaultDataHistoryVersionDataForm', 't'], ['DefaultDataHistoryVersionDifferencesForm', 't'],
-  ['DefaultCollaborationSystemUsersChoiceForm', 't'], ['RequiredMobileApplicationPermissions', 'r'],
+  ['DefaultCollaborationSystemUsersChoiceForm', 't'],
+  // The auxiliary forms came with 8.5, after the main ones.
+  ['AuxiliaryReportForm', 't', undefined, 85], ['AuxiliaryReportVariantForm', 't', undefined, 85],
+  ['AuxiliaryReportSettingsForm', 't', undefined, 85], ['AuxiliaryDynamicListSettingsForm', 't', undefined, 85],
+  ['AuxiliaryDataHistoryChangeHistoryForm', 't', undefined, 85], ['AuxiliaryDataHistoryVersionDataForm', 't', undefined, 85],
+  ['AuxiliaryDataHistoryVersionDifferencesForm', 't', undefined, 85], ['AuxiliaryCollaborationSystemUsersChoiceForm', 't', undefined, 85],
+  ['RequiredMobileApplicationPermissions', 'r'],
   ['UsedMobileApplicationFunctionalities', 'mobile'], ['StandaloneConfigurationRestrictionRoles', 'r'],
   ['MobileApplicationURLs', 'r'], ['AllowedIncomingShareRequestTypes', 'share'],
   ['MainClientApplicationWindowInterfaceVariant', 'e', 'NavigationLeft', 85], ['ClientApplicationTheme', 'e', 'Auto', 85],
   ['MainClientApplicationWindowMode', 'e', 'Normal'], ['ClientApplicationWindowsOpenVariant', 'e', 'OpenDataInTabs', 85],
   ['DefaultInterface', 't'], ['Caption', 'l', undefined, 85], ['ShortCaption', 'l', undefined, 85], ['DefaultStyle', 't'], ['DefaultLanguage', 't'],
   ['BriefInformation', 'l'], ['DetailedInformation', 'l'], ['Copyright', 'l'], ['VendorInformationAddress', 'l'],
-  ['ConfigurationInformationAddress', 'l'], ['DataLockControlMode', 'e', 'Automatic'], ['ObjectAutonumerationMode', 't'],
+  ['ConfigurationInformationAddress', 'l'], ['DataLockControlMode', 'e', 'Automatic'], ['ObjectAutonumerationMode', 'e', 'AutoFree'],
   ['ModalityUseMode', 'e', 'Use'], ['SynchronousPlatformExtensionAndAddInCallUseMode', 'e', 'Use'], ['InterfaceCompatibilityMode', 'e', 'Taxi'],
   ['Version85InterfaceMigrationMode', 'e', 'DontUse', 85],
   ['DatabaseTablespacesUseMode', 'e', 'DontUse'], ['CompatibilityMode', 'c'], ['DefaultConstantsForm', 't'],
@@ -100,13 +106,11 @@ const PROPS = [
 const EXT_PROPS = [
   ['ObjectBelonging', 't'], ['Name', 't'], ['Synonym', 'l'], ['Comment', 't'], ['ConfigurationExtensionPurpose', 'e', 'Patch'],
   ['KeepMappingToExtendedConfigurationObjectsByIDs', 'b'], ['NamePrefix', 't'], ['ConfigurationExtensionCompatibilityMode', 'c', 'Version8_5_1'],
-  ['DefaultRunMode', 't', 'base'], ['UsePurposes', 'purposes'], ['ScriptVariant', 'e', 'English'], ['DefaultRoles', 'r', 'base'], ['Vendor', 't'],
+  ['DefaultRunMode', 'e', 'base'], ['UsePurposes', 'purposes'], ['ScriptVariant', 'e', 'English'], ['DefaultRoles', 'r', 'base'], ['Vendor', 't'],
   ['Version', 't'], ['Caption', 'l', 'v85'], ['ShortCaption', 'l', 'v85'], ['DefaultLanguage', 't', 'base'], ['BriefInformation', 'l'], ['DetailedInformation', 'l'], ['Copyright', 'l'],
   ['VendorInformationAddress', 'l'], ['ConfigurationInformationAddress', 'l'], ['InterfaceCompatibilityMode', 'e', 'base'],
-  // The base's compatibility mode, where EDT keeps it (10 of 10 extensions with it in 59; none without).
-  ['CompatibilityMode', 'c', 'base'],
 ];
-const BASE_DEFAULTS = { InterfaceCompatibilityMode: 'Taxi' };
+const BASE_DEFAULTS = { InterfaceCompatibilityMode: 'Taxi', DefaultRunMode: 'Auto' };
 /** `v85`: the 8.5 captions exist in a dump of format 2.21 only (УНФ 8.5 extension). */
 function extensionProps(edt, ext, v85) {
   const has = (n) => kid(edt, lc(n)) || kid(ext, lc(n));
@@ -114,26 +118,38 @@ function extensionProps(edt, ext, v85) {
   // of the corpus: DefaultRunMode 43/43, DefaultLanguage 39/39, InterfaceCompatibilityMode 38/38, UsePurposes 205/205).
   // Empty default roles EDT does not keep: 5 of 23 dumps with DefaultRunMode and no roles in EDT have <DefaultRoles/>.
   if (has('DefaultRunMode') && !has('DefaultRoles')) warn('loss', 'cfg-ext-empty-default-roles', 'EDT keeps no empty DefaultRoles: left out, as in 18 of 23 dumps');
-  return EXT_PROPS.filter(([n, , d]) => (d !== 'base' || has(n)) && (d !== 'v85' || v85) && !(n === 'UsePurposes' && !has(n)))
+  // Version85InterfaceMigrationMode and the auxiliary forms are properties of 8.5, the block has them in its mode only.
+  const list = EXT_PROPS.flatMap((p) => [p, ...EXT_BLOCK_PROPS.filter(([n, , after]) => after === p[0] && kid(ext, lc(n))).map(([n, k, , d]) => [n, k, d])]);
+  return list.filter(([n, , d]) => (d !== 'base' || has(n)) && (d !== 'v85' || v85) && !(n === 'UsePurposes' && !has(n)))
     .map(([n, k, d]) => property(n, k, d === 'base' ? BASE_DEFAULTS[n] : d === 'v85' ? undefined : d, edt));
 }
-/** Modules the extension adds to are Extended; EDT keeps no state of the command interfaces. */
-const EXT_STATES = ['ManagedApplicationModule', 'SessionModule', 'ExternalConnectionModule', 'OrdinaryApplicationModule'];
+const form = (d) => ['Report', ...d, 'DynamicListSettings', 'Search', 'DataHistoryChangeHistory', 'DataHistoryVersionData', 'DataHistoryVersionDifferences', 'CollaborationSystemUsersChoice'].map((n) => `${n}Form`);
+const ROOT_FORMS = [...form(['ReportVariant', 'ReportSettings']).map((n) => `Default${n}`),
+  ...form(['ReportVariant', 'ReportSettings']).filter((n) => n !== 'SearchForm').map((n) => `Auxiliary${n}`)];
+/**
+ * Settings of the base a block names (checked) or the extension replaces (Extended): the dump has them, between the
+ * properties every extension has. `[property, kind, the property it stands after, default]`, in the dump's order.
+ */
+const EXT_BLOCK_PROPS = [...ROOT_FORMS.map((n) => [n, 't', 'Version']), ['DefaultStyle', 't', 'ShortCaption'],
+  ['ModalityUseMode', 'e', 'ConfigurationInformationAddress', 'Use'], ['SynchronousPlatformExtensionAndAddInCallUseMode', 'e', 'ConfigurationInformationAddress', 'Use'],
+  ['Version85InterfaceMigrationMode', 'e', 'InterfaceCompatibilityMode', 'DontUse'], ['DatabaseTablespacesUseMode', 'e', 'InterfaceCompatibilityMode', 'DontUse'],
+  ['CompatibilityMode', 'c', 'InterfaceCompatibilityMode']];
+/** Parts of the root an extension states Extended, in the dump's order (modules, forms, style, interface, pictures). */
+const EXT_STATES = ['ManagedApplicationModule', 'SessionModule', 'ExternalConnectionModule', 'OrdinaryApplicationModule',
+  ...form(['ReportSettings', 'ReportVariant']).map((n) => `Default${n}`), ...ROOT_FORMS.filter((n) => n.startsWith('Aux')), 'DefaultStyle',
+  'CommandInterface', 'HomePageWorkArea', 'MainSectionCommandInterface', 'Logo', 'Splash', 'MainSectionPicture'];
+/**
+ * The states of the block the extension replaces or is notified of. A command interface the block does not name has no file,
+ * but the Configurator may state it Extended all the same; the extension's own compatibility mode tells best: below 8.3.27
+ * the dumps mostly list both (33 of 36 in 59 extensions), from 8.3.27 they do not (19 of 23).
+ * A module the extension has is Extended even where the block leaves it out (the ordinary application's module).
+ */
 function extensionStates(ext, mode, hasModule = () => false) {
-  const state = (p) => el('xr:PropertyState', [], [text('xr:Property', p), text('xr:State', 'Extended')]);
-  // A module the extension has is Extended: the block says so, but for the ordinary application's module, which it
-  // leaves out (65 of 65 module files in 59 extensions; 2 ordinary application modules without a block entry).
-  const out = EXT_STATES.filter((p) => kid(ext, lc(p))?.text === 'Extended' || hasModule(p)).map(state);
-  // EDT keeps no state of the command interfaces. The extension's own compatibility mode tells them apart best: below
-  // 8.3.27 the dumps list both as Extended (33 of 36 in 59 extensions; 127 of 152 dumps of the first corpus), from
-  // 8.3.27 they mostly do not (19 of 23).
   const listed = !/^\d+\.\d+\.\d+$/.test(mode ?? '') || compatNum(mode) < 8003027;
-  warn('loss', 'cfg-ext-command-interface', `EDT keeps no state of the command interfaces: ${listed ? 'written Extended' : 'none written'}, as in most dumps of the mode`);
-  // The home page and the logo the extension changes (Extended in the block) stand around the main section's
-  // interface, as the dumps order them (ke of AT; CleverenceMainExtension, CleverenceSSLExtension).
-  const extended = (p) => (kid(ext, lc(p))?.text === 'Extended' ? [state(p)] : []);
-  out.push(...(listed ? [state('CommandInterface')] : []), ...extended('HomePageWorkArea'), ...(listed ? [state('MainSectionCommandInterface')] : []), ...extended('Logo'));
-  return out;
+  if (listed && ['commandInterface', 'mainSectionCommandInterface'].some((p) => !kid(ext, p))) warn('loss', 'cfg-ext-command-interface', 'EDT keeps no state of the command interfaces: written Extended, as in most dumps of the mode');
+  const unsaid = (p) => (p.endsWith('Module') ? hasModule(p) : listed && p.endsWith('CommandInterface'));
+  return EXT_STATES.map((p) => [p, kid(ext, lc(p))?.text ?? (unsaid(p) ? 'Extended' : undefined)]).filter(([, s]) => s === 'Extended' || s === 'Notify')
+    .map(([p, s]) => el('xr:PropertyState', [], [text('xr:Property', p), text('xr:State', s)]));
 }
 
 /** Mobile functionalities in platform order; the first one has no name in EDT. */
@@ -216,7 +232,7 @@ function configuration({ src, rel = 'Configuration/Configuration.mdo' }) {
   const modeNumber = /^\d+\.\d+\.\d+$/.test(modeText) ? compatNum(modeText) : 8003027;
   const format = formatOfProject(src, modeNumber);
   // Properties of 8.5 exist only in a dump in the format of 8.5 (УТ 11.6: compatibility 8.3.27 in format 2.21).
-  const v85 = format >= '2.21';
+  const v85 = isFormat85(format);
   nodes.push(el('Properties', [], ext ? extensionProps(edt, ext, v85)
     : PROPS.filter(([, , , m]) => !m || v85).map(([n, k, d]) => property(n, k, d, edt))));
 
@@ -226,7 +242,7 @@ function configuration({ src, rel = 'Configuration/Configuration.mdo' }) {
     child.push(el('Language', [], [], name));
     files.push({ path: `Languages/${name}.xml`, data: languageXml(l, MD_NS.map((a) => (a === NS.ver ? ['version', format] : a))) });
   }
-  const known = new Set([...PROPS, ...EXT_PROPS].map(([n]) => lc(n)).concat('extension'));
+  const known = new Set([...PROPS, ...EXT_PROPS, ...EXT_BLOCK_PROPS].map(([n]) => lc(n)).concat('extension'));
   for (const c of kids(edt)) {
     const f = c.local;
     if (known.has(f) || ['languages', 'containedObjects', 'mainSectionPicture', 'splash', 'logo', 'help'].includes(f)) continue;
@@ -346,4 +362,16 @@ function parentConfigurations({ src, rel = 'Configuration/Configuration.distr' }
   return [{ path: 'Ext/ParentConfigurations.bin', data: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(`{${out.join(',')}}`, 'utf8')]) }];
 }
 
-export const configReverse = { configuration, cai, hpwa, scc, 'parent-configurations': parentConfigurations };
+/**
+ * Projects of older EDT versions keep the vendor list as the dump has it: the file goes back byte for byte. Next to a
+ * Configuration.distr it is a leftover: that one is the format EDT works with, so the list is made of it.
+ */
+function parentConfigurationsBin({ src, rel = 'Configuration/ParentConfigurations.bin' }) {
+  if (fs.existsSync(path.join(src, 'Configuration', 'Configuration.distr'))) {
+    warn('guess', 'parent-configurations-both', 'the project has Configuration.distr too: the vendor list is written from it');
+    return [];
+  }
+  return [{ path: 'Ext/ParentConfigurations.bin', data: fs.readFileSync(path.join(src, ...rel.split('/'))) }];
+}
+
+export const configReverse = { configuration, cai, hpwa, scc, 'parent-configurations': parentConfigurations, 'parent-configurations-bin': parentConfigurationsBin };

@@ -26,6 +26,19 @@ export async function rmTree(root, concurrency = 64) {
   if (fs.existsSync(root)) throw new Error(`not removed: ${root}`);
 }
 
+/** The same at once: fs.rmSync, and what it left (a path with Cyrillic letters) one by one. */
+export function rmTreeSync(root) {
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  const remove = (p) => {
+    const st = fs.lstatSync(p, { throwIfNoEntry: false });
+    if (!st) return;
+    if (!st.isDirectory()) { fs.unlinkSync(p); return; }
+    for (const n of fs.readdirSync(p)) remove(path.join(p, n));
+    fs.rmdirSync(p);
+  };
+  remove(root);
+}
+
 if (process.argv[1]?.endsWith('rmtree.mjs')) {
   for (const d of process.argv.slice(2)) await rmTree(d);
 }

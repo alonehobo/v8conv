@@ -78,7 +78,9 @@ function parseXml(src, spans) {
         if (src[lt + 1] === '/') {
             var te = src.indexOf('>', lt), element = stack.pop();
             if (te < 0) throw new Error('XML: документ оборван');
-            if (element && element.attrs) captureTypeNamespaces(element, stack);
+            var closed = src.slice(lt + 2, te).trimEnd();
+            if (element.name !== closed) throw new Error('XML: закрыт <' + closed + '>, а открыт ' + (element === top ? 'корень документа' : '<' + element.name + '>') + ' в позиции ' + lt);
+            captureTypeNamespaces(element, stack);
             pos = te + 1;
             var span = spans && spans.get(element);
             if (span) { span.closeStart = lt; span.end = pos; }
@@ -95,6 +97,8 @@ function parseXml(src, spans) {
         if (!m[3]) stack.push(el);
         else captureTypeNamespaces(el, stack);
     }
+    if (stack.length > 1) throw new Error('XML: документ оборван, не закрыт <' + stack[stack.length - 1].name + '>');
+    if (!top.kids.length) throw new Error('XML: нет корневого элемента');
     return top.kids[0];
 }
 function kid(el, tag) { if (!el) return null; for (var i = 0; i < el.kids.length; i++) if (el.kids[i].tag === tag) return el.kids[i]; return null; }
@@ -222,11 +226,32 @@ function canonicalQualifierInteger(value) {
     return parts[1] === '-' && digits !== '0' ? '-' + digits : digits;
 }
 
+/* The qualifiers of a type as the platform completes them on import: no length is an unlimited one whatever is said of it, a length
+ * without its kind is fixed, a number without digits has no fraction. */
+var QUALIFIER_FIELDS = { StringQualifiers: ['Length', 'AllowedLength'], BinaryDataQualifiers: ['Length', 'AllowedLength'],
+    NumberQualifiers: ['Digits', 'FractionDigits', 'AllowedSign'], DateQualifiers: ['DateFractions'] };
+function completedQualifiers(el) {
+    if (!el || !Object.hasOwn(QUALIFIER_FIELDS, el.tag)) return el;
+    var said = function (tag) { return text(kid(el, tag)); };
+    if (QUALIFIER_FIELDS[el.tag].every(said)) return el;
+    var values = /^(String|BinaryData)/.test(el.tag)
+        ? said('Length') ? { AllowedLength: canonicalQualifierInteger(said('Length')) === '0' ? 'Variable' : 'Fixed' } : { Length: '0', AllowedLength: 'Variable' }
+        : el.tag === 'DateQualifiers' ? { DateFractions: 'DateTime' }
+        : said('Digits') ? { FractionDigits: said('FractionDigits') || '0', AllowedSign: said('AllowedSign') || 'Any' }
+        : { Digits: '0', FractionDigits: '0', AllowedSign: said('AllowedSign') || 'Any' };
+    var prefix = /^.*:/.exec(el.name) || '';
+    return Object.assign({}, el, { kids: QUALIFIER_FIELDS[el.tag].map(function (tag) {
+        var own = kid(el, tag);
+        return own && values[tag] === undefined ? own : { tag: tag, name: prefix + tag, attrs: {}, kids: [], text: values[tag] };
+    }) });
+}
+
 /* <Type> → {"Pattern", …}; ownTypes: XML name → TypeId of the object's own generated types */
 function pattern(el, ownTypes, note) {
     var out = [S('Pattern')];
     if (!el) return out;
-    var sq = kid(el, 'StringQualifiers'), nq = kid(el, 'NumberQualifiers'), dq = kid(el, 'DateQualifiers'), bq = kid(el, 'BinaryDataQualifiers');
+    var sq = completedQualifiers(kid(el, 'StringQualifiers')), nq = completedQualifiers(kid(el, 'NumberQualifiers'));
+    var dq = completedQualifiers(kid(el, 'DateQualifiers')), bq = completedQualifiers(kid(el, 'BinaryDataQualifiers'));
     el.kids.forEach(function (t) {
         var info = TYPE_NAMESPACE_INFO.get(t), v = info ? info.value : t.text.trim();
         if (t.tag === 'TypeId') {
@@ -259,6 +284,7 @@ function pattern(el, ownTypes, note) {
             out.push(length === '0' && !fixedBinary ? [S('R')] : [S('R'), length, fixedBinary ? '0' : '1']);
         }
         else if (v === 'v8:Null') out.push([S('L')]);
+        else if (v === 'v8:Type') out.push([S('T')]);
         else if (v === 'xs:dateTime') {
             var f = qualifierValue(dq, 'DateFractions', /^(Date|Time|DateTime)$/, note);
             out.push(f === 'Date' ? [S('D'), S('D')] : f === 'Time' ? [S('D'), S('T')] : [S('D')]);
@@ -280,6 +306,7 @@ function normalizedTypeDescription(el) {
     var platform = platformTypes();
     function normalize(node, wrapper) {
         if (!wrapper && !TYPE_ELEMENTS.test(node.tag)) return node;
+        if (!wrapper) node = completedQualifiers(node);
         var scope = TYPE_NAMESPACE_INFO.get(node);
         var tag = node.tag, name = !wrapper && scope && scope.name || node.name, value = scope ? scope.value : node.text.trim();
         if (!wrapper && (tag === 'Type' || tag === 'TypeSet')) {
@@ -940,10 +967,13 @@ function encodeLinkByType(element, members) {
     if (!element) return ['3', '0', '0'];
     if (text(element) || Object.keys(element.attrs).length) return;
     if (!element.kids.length) return ['3', '0', '0'];
-    if (element.kids.length !== 2) return;
     var path = kid(element, 'DataPath'), item = kid(element, 'LinkItem');
-    if (!path || path.kids.length || Object.keys(path.attrs).length ||
-        !item || item.kids.length || Object.keys(item.attrs).length || !/^\d+$/.test(text(item))) return;
+    if (element.kids.length !== (path ? 1 : 0) + (item ? 1 : 0)) return;
+    /* a link without a path is none, one without an item has the first */
+    if (!path) return ['3', '0', '0'];
+    if (!item) item = { text: '0', kids: [], attrs: {} };
+    if (path.kids.length || Object.keys(path.attrs).length ||
+        item.kids.length || Object.keys(item.attrs).length || !/^\d+$/.test(text(item))) return;
     var value = text(path);
     if (value === '0') return ['3', '1', ['0'], text(item)];
     var refs = members?.(value);
@@ -1051,7 +1081,7 @@ function asciiOf(bytes) { var s = ''; for (var i = 0; i < bytes.length; i += 0x8
 function buildExternal(files, opts) {
     likeDesigner = !!(opts && opts.like === 'designer');
     opts = opts || {};
-    var notes = [];
+    var notes = [], queryWarnings = [];
     var rootFile = Object.keys(files).filter(function (k) { return /^[^/]+\.xml$/.test(k); })[0];
     if (!rootFile) return Promise.reject(new Error('Нет корневого файла выгрузки'));
     var md = parseXml(asText(files[rootFile]));
@@ -1300,6 +1330,7 @@ function buildExternal(files, opts) {
             if (!FB) { notes.push('Форма ' + fname + ': содержимое управляемой формы не собирается (нет сборщика форм)'); return; }
             var mod = files[fdir + 'Form/Module.bsl'];
             var built = FB.buildForm(asText(files[fdir + 'Form.xml']), {
+                onQueryWarning: function (message) { queryWarnings.push(name + '.Form.' + fname + ': ' + message); },
                 format: format, v854: v854, parseXml: parseXml, objectName: name, objectId: obj.attrs.uuid, module: mod != null ? asText(mod).replace(/^﻿/, '') : '',
                 pattern: function (el, note) { return pattern(el, own, note); },
                 tableType: function (n) { return tableTypes[n] || null; },
@@ -1502,7 +1533,7 @@ function buildExternal(files, opts) {
         return { name: n, data: typeof d === 'string' ? withBom(d) : d };
     });
     return C.pack(32, entries, { header: { version: v854 ? 36 : format === '85' ? 424 : 8 }, deflateRaw: opts.deflateRaw, concurrency: opts.deflateConcurrency })
-        .then(function (bytes) { return { bytes: bytes, notes: notes, streams: streams }; });
+        .then(function (bytes) { return { bytes: bytes, notes: notes, queryWarnings: queryWarnings, streams: streams }; });
 }
 
 var api = { buildExternal: buildExternal, brace: brace, parseXml: parseXml, _: { binaryTemplateRecord: binaryTemplateRecord, xmlOf: xmlOf, templateStream: templateStream, externalPoolJob: externalPoolJob, helpStream: helpStream, stdHelpPicturePage: stdHelpPicturePage, pattern: pattern, normalizedTypeDescription: normalizedTypeDescription, attributeRecord: attributeRecord, copyInfo: copyInfo } };
