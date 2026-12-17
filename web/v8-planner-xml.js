@@ -21,6 +21,7 @@ var TEXT_TYPE = ['String', 'FormattedString'];
 var LINE_STYLE = ['None', 'Solid', 'Dotted', 'Dashed', 'DashDotted', 'DashDottedDotted'];
 var EDIT_MODE = ['DisableEdit', 'DisableDragAndStretch', 'DisableStretch', 'EnableEdit'];
 var EMPTY_PICTURE = ['4', '0', ['0'], { s: '' }, '-1', '-1', '1', '0', { s: '' }];
+var NO_DATE = '00010101000000';
 var BORDER = { 0: 'WithoutBorder', 1: 'Single', 2: 'Embossed', 3: 'Indented', 4: 'Underline', 5: 'DoubleUnderline', 6: 'Rounded', 7: 'Overline', 200: 'Double' };
 
 function fail(m) { throw new Error('Планировщик: ' + m); }
@@ -175,8 +176,12 @@ function plannerXml(value, opts) {
     leaf(2, 'transparent', b(ts[at]), NS); leaf(2, 'backColor', color(ts[at + 1]), NS); leaf(2, 'textColor', color(ts[at + 2]), NS); leaf(2, 'currentLevel', ts[at + 3], NS);
     line(1, '</pl:timeScale>');
     periods.forEach(function (c) {
-        if (!Array.isArray(c) || c[0] !== '1' || c[3] !== '0' || c.length !== 4) fail('период');
-        line(1, '<pl:period>'); leaf(2, 'pl:begin', date(c[1])); leaf(2, 'pl:end', date(c[2])); line(1, '</pl:period>');
+        if (!Array.isArray(c) || c[0] !== '1') fail('период');
+        // The current day: the platform writes the day of the export in place of the stored one (БЛМ, ibcmd 8.5.4).
+        var today = opts.today && c[3] === '1' && c.length === 5 && JSON.stringify(c[4]) === JSON.stringify(['1', NO_DATE, NO_DATE]) &&
+            /000000$/.test(c[1]) && c[2] === c[1].slice(0, 8) + '235959' ? opts.today : '';
+        if (!today && (c[3] !== '0' || c.length !== 4)) fail('период');
+        line(1, '<pl:period>'); leaf(2, 'pl:begin', date(today ? today + '000000' : c[1])); leaf(2, 'pl:end', date(today ? today + '235959' : c[2])); line(1, '</pl:period>');
     });
     /* an interval {3, begin, end, colour, 1, dimension values, labels, border, border colour} */
     backs.forEach(function (c) {

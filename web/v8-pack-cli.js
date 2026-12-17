@@ -13,6 +13,8 @@
  * --version-proof  detached proof for an unchanged export, including embedded spreadsheet objects
  * --notes   a file for every note of what was not translated
  * --require-complete  reject untranslated data and verify packed CFE streams when the proof lists them
+ * --platform-export  unpack: the export the platform gives of the infobase the file is loaded into
+ * --update-stage  unpack a .cf/.cfe over an existing export: only the files that differ are written, through this folder
  * --like    designer: the export is Designer's (the pairs of a stored Map in their stored order); by default ibcmd's
  * The exit code is 0 when the file is written, 1 on an error (the message on stderr). */
 'use strict';
@@ -1958,7 +1960,7 @@ async function unpackComplete(file, out, opts = {}) {
     var { format, versionProof, parent: parentFile } = opts;
     // ibcmd projects its parent into an extension's 2.22 forms (a parent command sharing an own command's ID becomes an
     // interceptor). The default export keeps the extension as it is; the snapshot or this option asks for ibcmd's projection.
-    var ibcmdProjection = versionProof !== undefined || opts.ibcmdProjection === true;
+    var ibcmdProjection = versionProof !== undefined || opts.ibcmdProjection === true || opts.platformExport === true;
     var suffix = path.extname(file).toLowerCase();
     var kinds = { '.cf': 'Configuration', '.cfe': 'ConfigurationExtension', '.epf': 'ExternalDataProcessor', '.erf': 'ExternalReport' };
     if (!Object.hasOwn(kinds, suffix)) throw new Error('Неизвестный вид бинарника.');
@@ -2024,6 +2026,7 @@ async function unpackComplete(file, out, opts = {}) {
     var complete = false, files = 0, created = new Set([directory]);
     var names = digestOnly ? new Set() : null, folders = digestOnly ? new Set() : null;
     var present = digestOnly ? new Set() : null;
+    var kept = new Set();   // files `unchanged` found in the export being updated
     function register(name, size) {
         var key = process.platform === 'win32' ? name.toLowerCase() : name;
         if (names.has(key) || folders.has(key)) throw unpackIncomplete('Повторный путь выгрузки ' + name + '.');
@@ -2038,7 +2041,8 @@ async function unpackComplete(file, out, opts = {}) {
     }
     function write(name, data) {
         var target = reader.exportPath(directory || '.', name);
-        if (digestOnly) register(name, data.length);
+        if (opts.unchanged && opts.unchanged(name, data)) kept.add(name);
+        else if (digestOnly) register(name, data.length);
         else {
             var folder = path.dirname(target);
             if (!created.has(folder)) {
@@ -2051,6 +2055,9 @@ async function unpackComplete(file, out, opts = {}) {
         if (opts.onFileDigest) opts.onFileDigest(name, digest || crypto.createHash('sha256').update(data).digest('hex'));
         files++;
     }
+    /* The rows of a role on objects the configuration no longer has: the platform leaves them out of its export
+     * without a word. Only the forms checked against it pass (unresolvedRoleRight), another one is refused as before. */
+    var platformDrops = opts.platformExport && !proof ? { onUnresolvedRoleRights: function () {}, platformExport: true } : null;
     try {
         var external = suffix === '.epf' || suffix === '.erf';
         var embedded = external && proof ? new Map() : null;
@@ -2059,8 +2066,8 @@ async function unpackComplete(file, out, opts = {}) {
                 platformModuleLineEndings: true, onSpreadsheetObjects: embedded && function (name, objects) { embedded.set(name, objects); },
                 context: contextSources.length ? await loadMetadataContext(contextSources, format, copyinfoObjects(file)) : null })
             : await reader.unpack(file, format, { ...(!proof && ibcmdProjection && suffix === '.cfe' ? ibcmdProjectionOptions() : null),
-                ...proof?.options, platformLanguage: opts.platformLanguage, platformModuleLineEndings: true,
-                requireComplete: true, out: directory, onFile: write,
+                ...proof?.options, ...platformDrops, platformLanguage: opts.platformLanguage, platformModuleLineEndings: true,
+                requireComplete: !opts.allNotes, out: directory, onFile: write,
                 withParent: !!prepare || undefined, prepareParent: prepare,
                 onLargeFile: function (name, hash) {
                     if (digestOnly) register(name, 1);
@@ -2070,7 +2077,8 @@ async function unpackComplete(file, out, opts = {}) {
                 }
             });
         if (result.kind !== kinds[suffix]) throw unpackIncomplete('Тип результата не совпадает с видом исходного файла.');
-        if (result.notes.length) throw unpackIncomplete(result.notes[0] + (result.notes.length > 1 ? ' (замечаний: ' + result.notes.length + ')' : ''));
+        if (opts.allNotes) opts.allNotes.push.apply(opts.allNotes, result.notes);   // tools: every note instead of a refusal
+        else if (result.notes.length) throw unpackIncomplete(result.notes[0] + (result.notes.length > 1 ? ' (замечаний: ' + result.notes.length + ')' : ''));
         var stem = path.basename(file, path.extname(file));
         function outputName(name) {
             if (external && name === result.name + '.xml') return stem + '.xml';
@@ -2082,7 +2090,7 @@ async function unpackComplete(file, out, opts = {}) {
         var roots = external ? [stem + '.xml'] : ['Configuration.xml', 'ConfigDumpInfo.xml'];
         for (var name of roots) {
             var target = reader.exportPath(directory || '.', name);
-            var exists = digestOnly ? present.has(name) : fs.existsSync(target) && fs.statSync(target).size;
+            var exists = digestOnly ? present.has(name) : kept.has(name) || fs.existsSync(target) && fs.statSync(target).size;
             if (!exists) throw unpackIncomplete('Отсутствует обязательный файл ' + name + '.');
         }
         if (proof) await proof.finish(result, { ...opts, parent: parentFile, prepareParent: prepare, verifyInputs: verifyInputs, requireComplete: true });
@@ -2114,15 +2122,20 @@ async function main(argv) {
     }
     if (!['pack', 'unpack'].includes(pos[0]) || !pos[1] || !pos[2]) {
         console.error('usage: node v8-pack-cli.js pack <export dir> <file.cf|.cfe|.epf|.erf> [--root=<Name.xml>] [--format=83|85|854] [--source=<binary>] [--parent=<file.cf|export dir>] [--context=<export dir|file.cf|file.cfe>[;…]|auto] [--context-root=<dir auto searches from>] [--version-proof=<json>] [--notes=<file>] [--require-property-roundtrip] [--require-complete]');
-        console.error('       node v8-pack-cli.js unpack <file.cf|.cfe|.epf|.erf> <new export dir> [--format=83|85|854] [--parent=<file.cf|export dir>] [--context=<export dir|file.cf|file.cfe>[;…]|auto] [--context-root=<dir auto searches from>] [--like=designer] [--version-proof=<json>]');
+        console.error('       node v8-pack-cli.js unpack <file.cf|.cfe|.epf|.erf> <new export dir> [--format=83|85|854] [--parent=<file.cf|export dir>] [--context=<export dir|file.cf|file.cfe>[;…]|auto] [--context-root=<dir auto searches from>] [--like=designer] [--version-proof=<json>] [--platform-export] [--update-stage=<new dir>]');
         process.exitCode = 2;
         return;
     }
     if (relaunchWithHeap()) return;
     var t0 = Date.now();
     try {
+        if (pos[0] === 'unpack' && opt('update-stage')) {
+            var updated = await require('./v8-export-update.js').updateExport(pos[1], pos[2], opt('update-stage'), { format: opt('format'), parent: opt('parent'), platformLanguage: opt('platform-language'), workers: Number(opt('workers')) || 0 });
+            console.log('Файлов ' + updated.files + ', записано ' + updated.changed + ', удалено ' + updated.deleted);
+            return;
+        }
         if (pos[0] === 'unpack') {
-            console.log('files ' + await unpackComplete(pos[1], pos[2], { format: opt('format'), parent: opt('parent'), versionProof: opt('version-proof'), platformLanguage: opt('platform-language'), context: opt('context'), contextRoot: opt('context-root'), like: opt('like') }));
+            console.log('files ' + await unpackComplete(pos[1], pos[2], { format: opt('format'), parent: opt('parent'), versionProof: opt('version-proof'), platformLanguage: opt('platform-language'), context: opt('context'), contextRoot: opt('context-root'), like: opt('like'), platformExport: argv.includes('--platform-export') }));
             return;
         }
         var res = await packDir(pos[1], pos[2], { root: opt('root'), format: opt('format'), source: opt('source'), parent: opt('parent'), like: opt('like'), context: opt('context'), contextRoot: opt('context-root'),
@@ -2144,5 +2157,5 @@ async function main(argv) {
 module.exports = { packDir: packDir, contextOfBinary: contextOfBinary, loadMetadataContext: loadMetadataContext, loadContextSource: loadContextSource, resolveContextSources: resolveContextSources, unpackComplete: unpackComplete, exportFormat: exportFormat, readExportFile: readExportFile, describeExtensionLayouts: describeExtensionLayouts,
     createVersionProof: createVersionProof,
     describeMobileCompanionSignature: describeMobileCompanionSignature,
-    codecAssets: ['v8-pack-cli.js', 'v8-template-pool.js', 'pure-xml-dom.js', 'pako.min.js', 'query-builder-core.js', ...MODULES, ...TEMPLATES] };
+    codecAssets: ['v8-pack-cli.js', 'v8-export-update.js', 'v8-template-pool.js', 'pure-xml-dom.js', 'pako.min.js', 'query-builder-core.js', ...MODULES, ...TEMPLATES] };
 if (require.main === module) main(process.argv.slice(2));

@@ -82,10 +82,11 @@ function normalize(page) {
     if (nativeHeader && !nativeHeader[1]) {
         var ordered = keptNs(bom, s) || page;
         var rawTag = '';
-        var expanded = ordered.replace(/<!--[\s\S]*?(?:-->|$)|<!DOCTYPE[^>]*>|<(\/?)([a-z][\w:-]*)(?=\s|\/?>)(?:[^"'<>]|"[^"]*"|'[^']*')*>|[^<]+/gi, function (tag, end, name) {
+        var expanded = ordered.replace(/<!--[\s\S]*?(?:-->|$)|<!DOCTYPE[^>]*>|<(\/?)([a-z][\w:-]*)(?=\s|\/?>)(?:[^"'<>]|"[^"]*"|'[^']*')*>|<\/?[^\s<>\/a-z!?][^<>]*>|[^<]+/gi, function (tag, end, name) {
             if (!name) {
-                // The platform emits quotation marks literally in text and escapes them in attributes.
-                return rawTag || tag[0] === '<' ? tag : tag.replace(/&quot;/g, '"');
+                // <...> is an element of that name to the platform: its bracket is not text.
+                // The platform emits quotation marks literally in text and escapes them in attributes. A closing angle bracket it escapes in both.
+                return rawTag || tag[0] === '<' ? tag : tag.replace(/&quot;/g, '"').replace(/>/g, '&gt;');
             }
             name = name.toLowerCase();
             if (rawTag) {
@@ -146,7 +147,8 @@ function normalize(page) {
         for (var k = c.children.length - 1; last && last.comment !== undefined; ) last = c.children[--k];
         if (!last) return !ALLOW_PCDATA[name];
         if (last.text !== undefined) return false;
-        return !ALLOW_PCDATA[last.name];
+        /* the parser compares the name without its prefix: blanks after </o:p> stay as after </p> */
+        return !ALLOW_PCDATA[last.name.replace(/^[^:]*:/, '')];
     }
     function decode(str, inAttr) {
         return str.replace(/&(#[xX]?[0-9a-fA-F]+;?|[A-Za-z][A-Za-z0-9]*;?)/g, function (all, body) {

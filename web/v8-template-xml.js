@@ -127,7 +127,8 @@ function cellParts(a) {
     if (mask & 32) { o.note = [a[i], a[i + 2]]; i += 3; }
     o.tfl = 0;
     if (mask & 16) o.tfl = N(a[i++]);
-    if (o.tfl && Array.isArray(a[i])) o.tflText = a[i][1];
+    if (o.tfl && Array.isArray(a[i])) o.tflText = a[i++][1];
+    o.left = a.length - i;
     return o;
 }
 
@@ -223,6 +224,9 @@ var BITS = ['font', 'leftBorder', 'topBorder', 'rightBorder', 'bottomBorder', 'b
     'bySelectedColumns', 'markNegatives', 'containsValue', 'valueType', 'format', 'controlType', 'hyperLink', 'quickDrag', 'autoMarkIncomplete', 'markIncomplete',
     'indent', 'autoIndent', 'editFormat', 'columnSizeChange', 'mask', 'picIndex', 'picHorizontalAlignment', 'picVerticalAlignment', 'pictureSizeMode', 'textPosition',
     'autoWidthCalculation', 'widthWeightFactor', 'leftMargin', 'topMargin', 'rightMargin', 'bottomMargin', 'highlightMode', 'showEditMode'];
+/* the properties of a format with a table of their own */
+var CODED = new Set(['horizontalAlignment', 'verticalAlignment', 'picHorizontalAlignment', 'picVerticalAlignment', 'textPlacement', 'fillType', 'detailsUse',
+    'columnSizeChange', 'pictureSizeMode', 'textPosition', 'showEditMode', 'highlightMode']);
 var FORMAT_ORDER = ['print', 'drawingBorder', 'drawingHaveLeftBorder', 'drawingHaveTopBorder', 'drawingHaveRightBorder', 'drawingHaveBottomBorder',
     'font', 'leftBorder', 'topBorder', 'rightBorder', 'bottomBorder', 'border', 'height', 'borderColor', 'width', 'autoWidthCalculation', 'widthWeightFactor',
     'horizontalAlignment', 'verticalAlignment', 'textColor', 'backColor', 'patternColor', 'pattern', 'textPlacement', 'fillType', 'protection', 'hidden',
@@ -372,8 +376,16 @@ function spreadsheetMapPairs(pairs, notes) {
 function spreadsheetXml(body, opts) {
     opts = opts || {};
     var notes = [];
-    var doc = readDoc(Array.isArray(body) ? body : parse(bodyText(body)).value);
+    var doc = opts.sheet || readDoc(Array.isArray(body) ? body : parse(bodyText(body)).value);
     if (opts.doc) return doc;
+    if (opts.strict && !opts.sheet) {
+        var CC = root.V8CellCoverage || (typeof require === 'function' ? require('./v8-cell-coverage.js') : null);
+        if (CC.observer) CC.observer.sheet(doc, opts.where, function (copy) {
+            var again = spreadsheetXml(null, Object.assign({}, opts, { sheet: copy }));
+            return again.text + again.notes.join(CRLF);
+        });
+        else { var unusual = CC.sheetNote(doc); if (unusual) notes.push(unusual); }
+    }
     var x = new W();
     x.raw('<document ' + NS + (opts.format === '85' ? PAL : '') + NS_TAIL + '>');
     x.d = 1;
@@ -467,6 +479,8 @@ function readDoc(r) {
     doc.defaultFormat = next();
     var lineRec = next(), lines = [];
     for (k = 1; k < lineRec.length; k += 3) lines.push(lineRec[k + 1]);
+    // {n, (count, line, 0) × n}: the last cell never said anything else
+    doc.lineEnds = lineRec.every(function (x, at) { return at % 3 || !at || x === '0'; }) ? '0' : 'x';
     doc.lines = lines;
     if (num() === 1) doc.backPicture = next();
     doc.headers = {};
@@ -541,7 +555,7 @@ function readDoc(r) {
         if (hasTable === '1') doc.embeddedTables.push({ id: k, value: next() });
         else if (hasTable !== '0') throw new Error('MXL: неизвестная запись встроенной таблицы');
     }
-    next(); // Saved view name.
+    doc.viewName = next();
     if (!doc.saveView) { doc.readOnly = next(); doc.view = next(); }
     var ov = next(), colorStyles = {};
     for (k = 1; k + 1 < ov.length; k += 2) colorStyles[ov[k]] = ov[k + 1];
@@ -603,14 +617,18 @@ function detachedViewFlags(view) {
 
 function emitSheet(x, doc, opts, notes, captureChartIds) {
     var names = opts.names || {};
+    /* for the strict unpack: a code the tables here do not name is a note, not a guess */
+    function unknown(what, code) { if (opts.strict) notes.push('MXL: неизвестное значение ' + what + ' ' + code); }
     var legacy = opts.compatibility > 0 && opts.compatibility < 80300;
-    var legacyLayout = opts.compatibility > 0 && opts.compatibility <= 80308;
+    var legacyLayout = opts.compatibility > 0 && opts.compatibility <= 80310;
     var legacyRows = opts.compatibility > 0 && opts.compatibility < 80314;
     /* renumbering by first use */
     var fmtMap = Object.create(null), fmtList = [];
     function fmt(i, kind) {
         i = N(i);
         if (!i) return 0;
+        /* a drawing without settings of its own shares the empty format of the cells */
+        if (kind && doc.formats[i - 1] && doc.formats[i - 1][0] === '0') kind = '';
         var key = i + ':' + (kind || '');
         if (!(key in fmtMap)) { fmtMap[key] = fmtList.length + 1; fmtList.push({ rec: doc.formats[i - 1], kind: kind, bin: i }); }
         return fmtMap[key];
@@ -678,9 +696,11 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
         var set = doc.rowColumns[row.index];
         if (set != null) x.leaf('columnsID', lowId(doc.extraColumns[set][2]));
         if (row.format) x.leaf('formatIndex', fmt(row.format));
-        if (!row.cells.length) x.leaf('empty', 'true');
+        // A cell before the first column is not in the platform's export, nor is its format (УК: ПФ_MXL_ПД4сбНалог, НДПИ).
+        var cells = row.cells.filter(function (c) { return N(c.col) >= 0; });
+        if (!cells.length) x.leaf('empty', 'true');
         var col = 0;
-        row.cells.forEach(function (c) {
+        cells.forEach(function (c) {
             x.open('c');
             if (N(c.col) !== col) x.leaf('i', c.col);
             col = N(c.col) + 1;
@@ -766,7 +786,8 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
         var o = cellParts(a), control = o.control, v = o.v, d = o.d, dp = o.dp, pp = o.pp, text = o.text, note = o.note, tfl = o.tfl;
         if (text) {
             /* The platform writes a parameter only when the cell's own format selects it. */
-            if (tfl) localized('tfl', o.tflText || text);
+            /* up to the mode of 8.3.14 an infobase stores an empty formatted text as a plain one */
+            if (tfl && !(opts.compatibility > 0 && opts.compatibility <= 80314 && !N((o.tflText || text)[1]))) localized('tfl', o.tflText || text);
             else if (fillOf(a[1]) === 1) {
                 var parameter = text.slice(2, 2 + N(text[1])).find(function (item) { return S(item[0]) === ''; });
                 x.leaf('parameter', parameter ? S(parameter[1]) : '');
@@ -774,7 +795,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
         }
         if (v) value('v', v);
         if (S(dp)) x.leaf('detailParameter', S(dp));
-        if (pp) x.leaf('pictureParameter', S(pp));
+        if (S(pp)) x.leaf('pictureParameter', S(pp));
         if (d && d[1] !== DETAIL_ROW) value('d', d);
         if (note && N(note[0][1])) drawing(note[1], 'note', note[0]);
         if (control) x.raw('<' + x.tag('control') + ' xsi:type="xs:base64Binary">' + wrap64(control.b64 || '') + '</' + x.tag('control') + '>');
@@ -817,6 +838,8 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
         var isGantt = N(a[1]) === 10 && a[11] === 'e5fdc112-5c84-4a16-9728-72b85692b6e2';
         var isDendrogram = N(a[1]) === 10 && a[11] === '984981b1-622d-4ebc-94f7-885f0cdfb59a';
         var type = isGantt ? 'GanttChart' : isDendrogram ? 'Dendrogram' : DRAWING_TYPES[a[1]] || ('Unknown' + a[1]);
+        if (/^Unknown/.test(type)) unknown('drawingType', a[1]);
+        if (N(a[1]) === 5 && !PICTURE_SIZE[N(a[12])]) unknown('pictureSize', a[12]);
         var legacyNote = legacyLayout && tag === 'note';
         if (legacyNote && type === 'Comment') type = 'Text';
         x.open(tag || 'drawing');
@@ -837,7 +860,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
         var last = a[a.length - 1];
         x.leaf('autoSize', bool(last));
         x.leaf('pictureSize', N(a[1]) === 5 ? PICTURE_SIZE[N(a[12])] : 'Stretch');
-        if (legacyLayout || tag === 'drawing') x.leaf('zOrder', legacyLayout ? 0 : zOrder);
+        if (legacyLayout || tag === 'drawing') x.leaf('zOrder', legacyRows ? 0 : zOrder);   // ibcmd 8.5.4, modes 8.3.8 to 8.3.15
         if (N(a[1]) === 5) x.leaf('pictureIndex', a[11]);
         if (type === 'Group') nestedDrawings(a).forEach(function (child) { drawing(child, 'nestedDrawing'); });
         /* A Gantt drawing wraps its chart and time scale in a separate record. */
@@ -889,7 +912,13 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
         }
         x.close(tag || 'drawing');
     }
-    doc.drawings.forEach(function (a, index) { drawing(a, 'drawing', null, index + 1); });
+    /* a repeated id is replaced by the next free one */
+    var drawingIds = new Set(), nextDrawingId = doc.maxDrawingId;
+    doc.drawings.forEach(function (a, index) {
+        if (drawingIds.has(a[10])) { a = a.slice(); a[10] = String(nextDrawingId++); }
+        drawingIds.add(a[10]);
+        drawing(a, 'drawing', null, index + 1);
+    });
     if (legacy) pictures();
     /* the default format: a new one goes before the formats of the headers and footers (8.2: УТ 10.3, 8 sheets) */
     var def = doc.defaultFormat, defFound = 0;
@@ -908,6 +937,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
     });
     if (doc.fixedBackground === '1') x.leaf('fixedBackground', 'true');
     if (N(doc.templateMode)) x.leaf('templateMode', 'true');
+    if (doc.stepDirection !== '2' && doc.stepDirection !== '1' && doc.stepDirection !== '3') unknown('stepDirection', doc.stepDirection);
     if (doc.stepDirection !== '2') x.leaf('stepDirection', ({ 1: 'ByRows', 3: 'WithoutMove' })[doc.stepDirection] || doc.stepDirection);
     if (defFound) x.leaf('defaultFormatIndex', defFound);
     if (doc.height) x.leaf('height', doc.height);
@@ -930,6 +960,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
         if (a[1] !== a[0]) x.leaf('e', a[1]);
         if (N(a[3][1])) localized('t', a[3]);
         if (a[4] === '1') x.leaf('o', 'false');
+        if (a[5] !== undefined && !['Auto', 'Begin', 'End'][N(a[5])]) unknown('g', a[5]);
         if (N(a[5])) x.leaf('g', ['Auto', 'Begin', 'End'][N(a[5])]);
         x.close(tag);
     }
@@ -949,6 +980,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
     /* Merges sharing an origin contribute their farthest column and row independently. */
     var merged = new Map();
     list(doc.merges).forEach(function (m) {
+        if (!/^[012]$/.test(m[4])) unknown('merge', m[4]);
         if (m[4] !== '0') return;
         var key = JSON.stringify([m[0], m[1], m[5] || ZERO]), bounds = merged.get(key);
         if (!bounds) merged.set(key, m.slice());
@@ -966,10 +998,12 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
     list(doc.rowMerges).forEach(function (m) { mergeXml('merge', m); });
     /* unmerged cells the same way: by row, then column, each once (8.2: ТребованиеНакладная, РаспределениеНДСКосвенныхРасходов) */
     [['2', 'verticalUnmerge'], ['1', 'horizontalUnmerge']].forEach(function (u) {
-        var seen = new Set();
-        list(doc.merges).filter(function (m) { return m[4] === u[0]; }).map(function (m, i) { return [m, i]; }).sort(function (p, q) {
+        // one a cell: of two that start in a cell the platform keeps the last (Министерство: ПФ_MXL_Резолюция)
+        var last = new Map();
+        list(doc.merges).forEach(function (m) { if (m[4] === u[0]) last.set(m[0] + ',' + m[1], m); });
+        Array.from(last.values()).map(function (m, i) { return [m, i]; }).sort(function (p, q) {
             return N(p[0][1]) - N(q[0][1]) || N(p[0][0]) - N(q[0][0]) || p[1] - q[1];
-        }).forEach(function (p) { var key = JSON.stringify(p[0]); if (seen.has(key)) return; seen.add(key); mergeXml(u[1], p[0]); });
+        }).forEach(function (p) { mergeXml(u[1], p[0]); });
     });
     /* names */
     var nm = doc.names;
@@ -991,6 +1025,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
     var isDefault = pcount === 6 && [6, 7, 8, 9, 10, 11].every(function (key) { return pmap[key] && S(pmap[key][1]) === '1000'; });
     if (pcount && !isDefault) {
         x.open('printSettings');
+        Object.keys(pmap).forEach(function (key) { if (!PRINT_ORDER.some(function (pk) { return String(pk[1]) === key; })) unknown('printSettings', key); });
         PRINT_ORDER.forEach(function (pk) {
             var v = pmap[pk[1]];
             if (!v || (pk[2] === 'N' || pk[2] === 'S') && S(v[0]) !== pk[2]) return;
@@ -1000,7 +1035,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
             if (pk[0] === 'firstPageNumber' && String(v[1]) === '1') return;
             var t = S(v[0]), val = t === 'S' ? S(v[1]) : String(v[1]);
             if (pk[2] === 'bool') val = val === '1' ? 'true' : 'false';
-            else if (pk[2] && typeof pk[2] === 'object') val = pk[2][val] != null ? pk[2][val] : val;
+            else if (pk[2] && typeof pk[2] === 'object') { if (pk[2][val] == null) unknown(pk[0], val); val = pk[2][val] != null ? pk[2][val] : val; }
             x.leaf(pk[0], val);
         });
         x.close('printSettings');
@@ -1049,6 +1084,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
     }
     (doc.embeddedTables || []).forEach(function (entry) { emitPivotTable(x, entry, opts, notes); });
     function area(tag, a) {
+        if (!AREA[N(a[0])]) unknown(tag, a[0]);
         x.open(tag).leaf('type', AREA[N(a[0])]).leaf('beginRow', a[2]).leaf('endRow', a[4]).leaf('beginColumn', a[1]).leaf('endColumn', a[3]);
         if (a[5] && a[5] !== ZERO) x.leaf('columnsID', lowId(a[5]));
         x.close(tag);
@@ -1062,10 +1098,15 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
         if (!c) return '';
         var kind = N(c[1]), v = c[2];
         if (kind === 0) { var bgr = N(v[0]); return '#' + [bgr & 255, (bgr >> 8) & 255, (bgr >> 16) & 255].map(function (b) { return ('0' + b.toString(16).toUpperCase()).slice(-2); }).join(''); }
-        if (kind === 1) return { ns: 'http://v8.1c.ru/8.1/data/ui/colors/windows', name: WIN[N(v[0])] };
-        if (kind === 2) return { ns: 'http://v8.1c.ru/8.1/data/ui/colors/web', name: WEB[N(v[0]) - 1] };
+        if (kind === 1) {
+            var systemColor = N(v[0]) === 27 ? 'GradientActiveCaption' : WIN[N(v[0])];
+            if (!systemColor) throw new Error('MXL: неизвестный системный цвет ' + v[0]);
+            return { ns: 'http://v8.1c.ru/8.1/data/ui/colors/windows', name: systemColor };
+        }
+        if (kind === 2) { if (!WEB[N(v[0]) - 1]) unknown('web', v[0]); return { ns: 'http://v8.1c.ru/8.1/data/ui/colors/web', name: WEB[N(v[0]) - 1] }; }
         if (kind === 3) {
             /* a style item the configuration does not name (removed): the platform writes "0:" and its id, XDTO takes no other */
+            if (v.length === 1 && !STYLE_COLORS[v[0]]) unknown('style', v[0]);
             if (v.length > 1) return names[v[1]] ? 'style:' + String(names[v[1]]).replace(/^StyleItem./, '') : '0:' + v[1];
             return 'style:' + (STYLE_COLORS[v[0]] || v[0]);
         }
@@ -1075,6 +1116,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
             if (opts.format === '85' && v.length === 1 && (c[0] === '3' || c[0] === '4' && c[3] === '4')) return 'auto';
             return colorText(c, function (id) { return names[id]; }) || 'auto';
         }
+        unknown('color', c[1]);
         return '';
     }
     var fx = [];
@@ -1082,6 +1124,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
         var a = f.rec || [], bits = bitsOf(a[0]), vals = {};
         bits.forEach(function (b, j) { vals[BITS[b] || ('bit' + b)] = a[1 + j]; });
         var props = [];
+        if (opts.strict && (a.length !== bits.length + 1 && f.rec || bits.some(function (b) { return !BITS[b]; }))) unknown('format', a[0] + '/' + a.length);
         function put(name, v, attrs) { props.push([name, v, attrs]); }
         if (f.kind === 'drawing' && vals.leftBorder != null) { put('drawingBorder', lineRef(vals.leftBorder)); delete vals.leftBorder; }
         /* a drawing keeps its sides as a mask in the right border slot */
@@ -1099,7 +1142,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
         else sides.forEach(function (s) { if (vals[s] != null) put(s, lineRef(vals[s])); });
         Object.keys(vals).forEach(function (name) {
             if (name === 'font' || sides.indexOf(name) >= 0) return;
-            var v = vals[name];
+            var v = vals[name], code = v;
             if (/Color$/.test(name)) { var c = color(v); if (typeof c === 'object') put(name, 'd3p1:' + c.name, ' xmlns:d3p1="' + c.ns + '"'); else put(name, c); return; }
             if (name === 'horizontalAlignment' || name === 'picHorizontalAlignment') v = H_ALIGN[v] || v;
             else if (name === 'verticalAlignment' || name === 'picVerticalAlignment') v = V_ALIGN[v] || v;
@@ -1116,6 +1159,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
             else if (name === 'highlightMode') v = ['Auto', 'Cell', 'Row', 'DontHighlight'][N(v)] || v;
             else if (name === 'pattern') v = N(v) === 0 ? 'Solid' : N(v) < 0 || N(v) === 255 ? 'WithoutPattern' : 'Pattern' + v;
             else if (name === 'format' || name === 'editFormat' || name === 'mask' || name === 'valueType' || name === 'controlType') { put(name, { table: name, index: N(v) }); return; }
+            if (CODED.has(name) && (v === undefined || /^\d+$/.test(v))) unknown(name, code);
             put(name, v);
         });
         props.sort(function (p1, p2) { return FORMAT_ORDER.indexOf(p1[0]) - FORMAT_ORDER.indexOf(p2[0]); });
@@ -1123,6 +1167,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
     });
     lineList.forEach(function (l) {
         var drawingLine = l && l[6] === DRAWING_LINE;
+        if (l && l[6] !== ZERO && !(drawingLine ? DRAWING_LINE_STYLES : LINE_STYLES)[N(l[3])]) unknown('line', l[3]);
         x.open('line', ' width="' + (l ? l[4] : 1) + '" gap="' + (l && l[7] === '1' ? 'true' : 'false') + '"');
         if (!l || l[6] !== ZERO) x.leaf('v8ui:style', (drawingLine ? DRAWING_LINE_STYLES : LINE_STYLES)[N(l && l[3])], ' xsi:type="v8ui:' + (drawingLine ? 'SpreadsheetDocumentDrawingLineType' : 'SpreadsheetDocumentCellLineType') + '"');
         x.close('line');
@@ -1162,7 +1207,8 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
                 if (tn && /^DefinedType\./.test(tn)) tn = null;
                 /* a value list of the platform by its own name, as ibcmd writes it (Sbis: ПротоколПроверкиИниФайлов) */
                 if (!tn && e[1] === VALUE_LIST) x.leaf('v8:Type', 'v8:ValueListType');
-                else if (tn) { var px = 'd' + (x.d + 1) + 'p1'; x.leaf('v8:Type', px + ':' + tn, ' xmlns:' + px + '="http://v8.1c.ru/8.1/data/enterprise/current-config"'); }
+                /* any document's reference is a set of types (Альфа: ДинамикаОстатковАвтомобилей) */
+                else if (tn || e[1] === '38bfd075-3e63-4aaa-a93e-94521380d579') { tn = tn || 'DocumentRef'; var px = 'd' + (x.d + 1) + 'p1'; x.leaf(/^Characteristic\.|^DocumentRef$/.test(tn) ? 'v8:TypeSet' : 'v8:Type', px + ':' + tn, ' xmlns:' + px + '="http://v8.1c.ru/8.1/data/enterprise/current-config"'); }
                 else x.leaf('v8:TypeId', e[1]);
             }
             else notes.push('тип ' + c);
@@ -1176,6 +1222,7 @@ function emitSheet(x, doc, opts, notes, captureChartIds) {
     if (doc.readOnly === '1') x.leaf('readOnly', 'true');
     function pictures() {
         doc.pictures.forEach(function (pic, i) {
+            if (!/^[0-3]$/.test(pic[1])) unknown('picture', pic[1]);
             x.open('picture').leaf('index', i);
             x.raw(pictureXml(x.tag('picture'), pic, names, opts.resolvePictureAttachment, opts.parentNames));
             x.close('picture');
@@ -1236,7 +1283,8 @@ function pictureXml(tag, pic, names, resolvePictureAttachment, parentNames) {
         attrs += ' ref="' + escAttr(ref) + '"';
     }
     if (kind === 2) attrs += ' url="' + escAttr(S(pic[3])) + '"';
-    if (N(pic[4]) !== -1) attrs += ' tx="' + pic[4] + '" ty="' + pic[5] + '"';
+    if (N(pic[4]) !== -1) attrs += ' tx="' + pic[4] + '"';
+    if (N(pic[5]) !== -1) attrs += ' ty="' + pic[5] + '"';
     var b = null;
     var tail;
     (function find(v) { if (b !== null || !v) return; if (v.b64 !== undefined) { b = v.b64; tail = v.tail; return; } if (Array.isArray(v)) v.forEach(find); })(kind === 3 ? pic[7] : null);
@@ -1273,7 +1321,7 @@ function fontAttrs(f, names, legacy, compatibility, rawStyleRef) {
     [['height', 2], ['bold', 4], ['italic', 8], ['underline', 16], ['strikeout', 32]].forEach(function (b) {
         if (flags & b[1]) fields[b[0]] = f[at2++];
     });
-    if (f[0] === '6' && (flags & 64)) at2++;
+    if (/^[67]$/.test(f[0]) && (flags & 64)) at2++;
     if (flags & 1) fields.faceName = f[at2++];
     if (fields.faceName != null) out += ' faceName="' + escAttr(S(fields.faceName)) + '"';
     if (fields.height != null) out += ' height="' + (N(fields.height) / 10) + '"';
@@ -1323,7 +1371,10 @@ function colorText(c, names) {
 function fontText(f, names, rawStyleRef, compatibility) {
     if (!Array.isArray(f) || f.length < 3 || (N(f[1]) === 3 && !N(f[2])) || N(f[1]) === 4) return null;
     var byId = typeof Proxy === 'function' ? new Proxy({}, { get: function (t, k) { return names ? names(String(k)) : undefined; } }) : {};
-    return fontAttrs(f, byId, false, compatibility, rawStyleRef).replace(/^ xmlns:sys="[^"]*"/, '');
+    /* an absolute font of version 6 ends before its scale, and the platform writes none; below the mode 8.3.7 it leaves out 100 of any version */
+    var absolute = N(f[1]) === 0;
+    var scaleless = absolute && (f[0] === '6' || compatibility > 0 && compatibility < 80307);
+    return fontAttrs(f, byId, scaleless, compatibility, rawStyleRef).replace(/^ xmlns:sys="[^"]*"/, '');
 }
 
 var api = { spreadsheetXml: spreadsheetXml, spreadsheetSettings: spreadsheetSettings, colorText: colorText, fontText: fontText, PIVOT_TABLE: PIVOT_TABLE, STYLE_COLORS: STYLE_COLORS, STYLE_FONTS: STYLE_FONTS, WEB_COLORS: WEB, WIN_COLORS: WIN, SYS_FONTS: SYS_FONTS, PALETTE_COLORS: PALETTE_COLORS, embeddedObjectRecord: embeddedObjectRecord, EMBEDDED_OBJECT_CLASS: EMBEDDED_OBJECT_CLASS, _test: { parse: parse } };

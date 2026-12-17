@@ -402,8 +402,8 @@ function writeSheet(doc, options, xml, rowRanges, base, chartIds) {
         if(options.clipboard && value[1]===2 && value[3].length===2)fontReplacements.push(index,fontFrom(a,[],true));
     });
     function valueType(n) {
-        only(n,['Type','TypeId','StringQualifiers','NumberQualifiers','DateQualifiers']);
-        var ts=n.kids.filter(function(k){return k.name==='Type'||k.name==='TypeId';});
+        only(n,['Type','TypeSet','TypeId','StringQualifiers','NumberQualifiers','DateQualifiers']);
+        var ts=n.kids.filter(function(k){return k.name==='Type'||k.name==='TypeSet'||k.name==='TypeId';});
         return ['Pattern'].concat(ts.map(function(type) {
             var t=type.text.split(':').pop(), q;
             if(type.name==='TypeId'){if(!/^[0-9a-f-]{36}$/i.test(t))throw new Error('Некорректный TypeId');return ['#',atom(t)];}
@@ -667,6 +667,9 @@ function writeSheet(doc, options, xml, rowRanges, base, chartIds) {
         }
         return -1;
     }
+    /* Up to compatibility 8.3.13 equal empty rows side by side after a formatted empty one come from columns
+     * assigned to rows the sheet does not store. */
+    var assignedRun=null, formattedEmpty=false, splitRuns=options.compatibility>0&&options.compatibility<80314;
     function addRows(ri){
         only(ri,['index','indexTo','row']);var row=child(ri,'row');only(row,['columnsID','formatIndex','empty','c']);
         var cells=[], col=0;children(row,'c').forEach(function(c){only(c,['i','c']);col=num(c,'i',col);cells.push(col,cell(child(c,'c')));col++;});
@@ -678,11 +681,15 @@ function writeSheet(doc, options, xml, rowRanges, base, chartIds) {
         // Store its last row to preserve the range on export.
         var empty=text(row,'empty')==='true'&&!format&&!cells.length;
         if(rowRanges&&!missingRowRanges.length&&set<0&&empty&&rows.length+end-first+1>1000000)first=end;
+        var split=splitRuns&&empty&&set>=0&&assignedRun&&assignedRun.set===set&&assignedRun.end===first-1;
+        if(split){rows.length=assignedRun.rows;formattedEmpty=true;}
+        assignedRun=empty&&set>=0&&formattedEmpty?{set:set,end:end,rows:rows.length}:null;
+        if(!split&&!cells.length)formattedEmpty=!!format;
         for(var r=first;r<=end;r++){
             var gapEnd=empty?missingRowEnd(r):-1;
             if(gapEnd>=0&&set<0){r=Math.min(gapEnd,end);continue;}
             if(rows.length>=1000000||rowGroups.length>=2000000) throw new Error('Слишком много строк для экспорта.');
-            if(gapEnd<0&&(!empty||set<0||!assignmentOnlyRows.has(r))){
+            if(gapEnd<0&&!split&&(!empty||set<0||!assignmentOnlyRows.has(r))){
                 var record=[r,format,cells.length/2].concat(cells);
                 rows.push(rowRanges ? [r,record.map(write).join(',')] : record);
             }

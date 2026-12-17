@@ -18,6 +18,7 @@
 
 var X = root.V8Export || (typeof require === 'function' ? require('./v8-export.js') : null);
 var FX = root.V8FormExport || (typeof require === 'function' ? require('./v8-form-export.js') : null);
+var COVERAGE = root.V8CellCoverage || (typeof require === 'function' ? require('./v8-cell-coverage.js') : {});
 function rules() { return fixFormatRules(root.V8CfRules || (typeof require === 'function' ? require('./v8-cf-rules.js') : null)); }
 function webSocketClientRules(R) {
     R.classes['a7641777-7813-45c6-96ef-9d51587a6ac6'] = 'WebSocketClient';
@@ -105,7 +106,9 @@ function externalDataRules(R) {
         return ['<InternalInfo>'].concat(names.flatMap(function (name, i) {
             var at = positions[i];
             var type = name === 'DimensionTables' ? 'DimensionsTablesManager' : name;
-            return ['<xr:GeneratedType name="' + prefix + type + (qualified ? '.{owner}.{name}' : '.{name}') + '" category="' + name + '">',
+            /* a table's record and record set are the source's in the old modes: ExternalDataSourceRecord, but ExternalDataSourceTableRecordKey */
+            var family = prefix === 'ExternalDataSourceTable' && /^Record(?:Set)?$/.test(name) ? 'ExternalDataSource' : prefix;
+            return ['<xr:GeneratedType name="' + family + type + (qualified ? '.{owner}.{name}' : '.{name}') + '" category="' + name + '">',
                 '<xr:TypeId>{@.1.' + at + '}</xr:TypeId>', '<xr:ValueId>{@.1.' + (at + 1) + '}</xr:ValueId>', '</xr:GeneratedType>'];
         }), ['</InternalInfo>']).join('\n');
     }
@@ -591,6 +594,14 @@ function fixFormatRules(R) {
             };
             if (!resource.order.includes('BinaryDataStorageLocationUse')) resource.order.push('BinaryDataStorageLocationUse');
         }
+        // The attributes keep it after their own cells too (cell oracle, ibcmd 8.5.4).
+        [['ExchangePlan/Attribute', '4/7>27/23>2/3', '.0.5'], ['Document/Attribute', '6/7>27/23>2/3', '.0.5'], ['Catalog/Attribute', '6/8>27/23>2/3', '.0.6']].forEach(function (member) {
+            var attribute = (accountKinds[member[0]] || {})[member[1]];
+            if (!attribute) return;
+            attribute.props.BinaryDataStorageLocationUse = { path: member[2], conv: 'map',
+                map: { '0': '<BinaryDataStorageLocationUse>Use</BinaryDataStorageLocationUse>', '1': '<BinaryDataStorageLocationUse>DontUse</BinaryDataStorageLocationUse>' } };
+            if (!attribute.order.includes('BinaryDataStorageLocationUse')) attribute.order.push('BinaryDataStorageLocationUse');
+        });
         // Record 9 stores these properties in the same cells for catalog and business process commands.
         var commandShape = '0/2>0/4>1/3>9/13';
         var processCommand = (accountKinds['BusinessProcess/Command'] || {})[commandShape];
@@ -674,6 +685,9 @@ function fixFormatRules(R) {
         var accumulationDimensions = accountKinds['AccumulationRegister/Dimension'] || {};
         var dimension6 = accumulationDimensions['6/6>27/23>2/3'], dimension8 = accumulationDimensions['8/6>27/23>2/3'];
         if (dimension6 && dimension8) dimension6.props.UseInTotals = dimension8.props.UseInTotals;
+        if (accumulationDimensions['6/6>25/21>2/3'] && dimension8) {
+            accumulationDimensions['6/6>25/21>2/3'].props.UseInTotals = { path: '.0.5', conv: 'map', map: dimension8.props.UseInTotals.map };
+        }
         var commonCommands = accountKinds.CommonCommand || {};
         var commonCommand7 = commonCommands['2/2>1/3>7/12'], commonCommand9 = commonCommands['2/2>1/3>9/13'];
         if (commonCommand7 && commonCommand9) commonCommand7.props.ModifiesData = commonCommand9.props.ModifiesData;
@@ -701,6 +715,8 @@ function fixFormatRules(R) {
         var reportCommands = accountKinds['Report/Command'] || {};
         var reportCommand8 = reportCommands['0/2>1/3>8/12'];
         var ungroupedReportCommand = reportCommands['0/2>0/3>7/12'];
+        // the corpus had no keys in these records; the other kinds keep them in the same cell
+        if (reportCommand8) reportCommand8.props.Shortcut = { path: '.0.1.2.5', conv: 'shortcut' };
         if (reportCommand8 && ungroupedReportCommand) {
             ungroupedReportCommand.props.CommandParameterType = reportCommand8.props.CommandParameterType;
         }
@@ -780,6 +796,49 @@ function fixFormatRules(R) {
         if (exchangePlans['32/45'] && exchangePlans['37/51']) {
             exchangePlans['32/45'].children = exchangePlans['37/51'].children;
         }
+        /* Versions 31 and 33 were learned from plans whose comment repeats other texts: versions 32 and 35 have the same cells. */
+        ['31/45', '33/46'].forEach(function (signature) {
+            var old = exchangePlans[signature], model = exchangePlans['37/51'];
+            if (!old || !model) return;
+            var slots = { DefaultObjectForm: 14, DefaultListForm: 19, DefaultChoiceForm: 20, AuxiliaryObjectForm: 31, AuxiliaryListForm: 32, AuxiliaryChoiceForm: 33 };
+            Object.keys(slots).forEach(function (tag) { old.props[tag] = { path: '.1.' + slots[tag], conv: 'ref', presence: old.props[tag]?.presence }; });
+            old.props.DataLockControlMode = { path: '.1.28', conv: 'map', map: model.props.DataLockControlMode.map };
+            old.props.StandardAttributes = { path: '.1.30.1', conv: 'stdattrs', presence: { path: '.1.30.0', present: ['1'] } };
+        });
+        var constants = accountKinds.Constant || {};
+        if (constants['15/15>27/23>2/3']) constants['15/15>27/23>2/3'].props.ChoiceHistoryOnInput = {
+            path: '.1.1.22', conv: 'map', presence: constants['15/15>27/23>2/3'].props.ChoiceHistoryOnInput?.presence,
+            map: { '0': '<ChoiceHistoryOnInput>Auto</ChoiceHistoryOnInput>', '1': '<ChoiceHistoryOnInput>DontUse</ChoiceHistoryOnInput>' }
+        };
+        if (constants['13/11>25/21>2/3']) constants['13/11>25/21>2/3'].props.DefaultForm = { path: '.1.10', conv: 'ref' };
+        var sequences = accountKinds.Sequence || {};
+        if (sequences['5/12>0/2'] && sequences['6/12>0/2']) {
+            sequences['5/12>0/2'].props.DataLockControlMode = sequences['6/12>0/2'].props.DataLockControlMode;
+        }
+        /* A member of a tabular section keeps its full text search in cell 3 in every version of its record. */
+        var sectionMember = accountKinds['Catalog/Attribute']?.['6/4>25/21>2/3'];
+        if (sectionMember) {
+            sectionMember.props.FullTextSearch = { path: '.0.3', conv: 'map',
+                map: { '0': '<FullTextSearch>DontUse</FullTextSearch>', '1': '<FullTextSearch>Use</FullTextSearch>' } };
+            (accountKinds['ChartOfCalculationTypes/Attribute'] || {})['6/4>25/21>2/3'] ||= sectionMember;
+        }
+        var options = accountKinds.FunctionalOption || {};
+        if (options['2/5'] && !options['1/4']) {
+            /* version 1 ends before the privileged mode: the platform switches it on for an option kept in a constant only */
+            options['1/4'] = Object.assign({}, options['2/5'], { props: Object.assign({}, options['2/5'].props, {
+                PrivilegedGetMode: { path: '.1.2', conv: 'privilegedOfConstant' }
+            }) });
+        }
+        var tasks = accountKinds.Task || {};
+        if (tasks['28/45'] && tasks['33/52'] && !tasks['28/45'].props.StandardAttributes) {
+            tasks['28/45'].props.StandardAttributes = { path: '.1.34.1', conv: 'stdattrs', presence: { path: '.1.34.0', present: ['1'] } };
+            tasks['28/45'].order = tasks['28/45'].order.filter(function (tag) { return tag !== 'StandardAttributes'; });
+            var standardAt = tasks['33/52'].order.indexOf('StandardAttributes'), before = tasks['33/52'].order.slice(0, standardAt).reverse()
+                .find(function (tag) { return tasks['28/45'].order.includes(tag); });
+            tasks['28/45'].order.splice(tasks['28/45'].order.indexOf(before) + 1, 0, 'StandardAttributes');
+        }
+        var addressing = accountKinds['Task/AddressingAttribute']?.['3/5>25/21>2/3'];
+        if (addressing) addressing.props.AddressingDimension = { path: '.0.3', conv: 'ref' };
         // Record 37 keeps the same document prefix through cell 49 as record 40.
         // The native exporter accepts both; number length is not an enum flag.
         var legacyDocument = accountKinds.Document && accountKinds.Document['37/50>0/2'];
@@ -826,6 +885,7 @@ function fixFormatRules(R) {
                 'ChoiceMode', 'CodeSeries', 'QuickChoice', 'DefaultFolderForm', 'DefaultFolderChoiceForm', 'BasedOn',
                 'ChoiceHistoryOnInput', 'PredefinedDataUpdate', 'SearchStringModeOnInputByString', 'DataLockFields', 'AuxiliaryListForm'
             ]],
+            ['Catalog', ['55/59>0/2'], '57/61>0/2', ['LimitLevelCount']],
             ['Catalog', ['54/59>0/2'], '57/61>0/2', ['HierarchyType', 'LimitLevelCount', 'ChoiceHistoryOnInput', 'FullTextSearch']],
             ['Catalog', ['54/59>0/2', '55/59>0/2'], '57/61>0/2', [
                 'DataHistory', 'SearchStringModeOnInputByString', 'FullTextSearchOnInputByString'
@@ -901,7 +961,15 @@ function fixFormatRules(R) {
             ['ChartOfCharacteristicTypes/Attribute', ['1/5>25/21>2/3'], '3/8>27/23>2/3', ['FillFromFillingValue']],
             ['ChartOfCharacteristicTypes/Attribute', ['2/6>27/23>2/3'], '3/8>27/23>2/3', ['Mask']],
             ['ChartOfCharacteristicTypes/Attribute', ['8/5>27/23>2/3'], '3/8>27/23>2/3',
-                f === '83' ? ['FillFromFillingValue', 'FillValue'] : []]
+                f === '83' ? ['FillFromFillingValue', 'FillValue'] : []],
+            // Cells of earlier members known as a constant from the few seen before (Альфа: an indexed attribute).
+            ['ChartOfCharacteristicTypes/Attribute', ['6/4>25/21>2/3'], '8/5>27/23>2/3', ['Indexing', 'FullTextSearch']],
+            ['AccumulationRegister/Attribute', ['2/4>25/21>2/3'], '4/6>27/23>2/3', ['FullTextSearch']],
+            ['Task/Attribute', ['1/4>25/21>2/3'], '8/5>27/23>2/3', ['FullTextSearch']],
+            ['BusinessProcess/Attribute', ['1/4>25/21>2/3'], '8/5>27/23>2/3', ['FullTextSearch']],
+            ['Task/AddressingAttribute', ['3/5>25/21>2/3'], '4/6>27/23>2/3', ['PasswordMode', 'Format', 'EditFormat', 'ToolTip',
+                'MarkNegatives', 'Mask', 'MultiLine', 'ExtendedEdit', 'MinValue', 'MaxValue', 'FillFromFillingValue', 'FillValue', 'FillChecking',
+                'ChoiceFoldersAndItems', 'ChoiceParameterLinks', 'ChoiceParameters', 'QuickChoice', 'ChoiceForm', 'LinkByType']]
         ].forEach(function (entry) {
             var shapes = accountKinds[entry[0]], current = shapes && shapes[entry[2]];
             if (!current) return;
@@ -917,6 +985,20 @@ function fixFormatRules(R) {
                     if (legacy.order.indexOf(tag) < 0) legacy.order.splice(legacy.order.indexOf('Characteristics'), 0, tag);
                 });
             });
+        });
+        // The comment of a command stands in its name block beside the name, whatever the record's version.
+        Object.keys(accountKinds).filter(function (kind) { return kind.endsWith('/Command'); }).forEach(function (kind) {
+            Object.values(accountKinds[kind]).forEach(function (shape) {
+                var name = shape.props.Name?.path;
+                if (!/\.9\.2$/.test(name || '')) return;
+                shape.props.Comment = { path: name.replace(/2$/, '4'), conv: 'str', presence: shape.props.Comment?.presence };
+            });
+        });
+        ['4/5>9/4', '4/5>12/5'].forEach(function (signature) {
+            var commonForm = accountKinds.CommonForm?.[signature];
+            if (!commonForm) return;
+            commonForm.props.ExtendedPresentation = Object.assign({}, commonForm.props.ExtendedPresentation, { path: '.1.2', conv: 'loc', older: '<ExtendedPresentation/>' });
+            commonForm.props.Explanation = Object.assign({}, commonForm.props.Explanation, { path: '.1.3', conv: 'loc', older: '<Explanation/>' });
         });
         var legacyProcess = accountKinds.BusinessProcess?.['25/42'];
         if (legacyProcess) propertyDefaults(legacyProcess.props, { DataLockFields: '' });
@@ -940,6 +1022,8 @@ function fixFormatRules(R) {
         var afterHistoryOn = '<' + afterHistoryTag + '>true</' + afterHistoryTag + '>';
         [
             ['ExchangePlan', '37/51', '.1.48'],
+            ['ExchangePlan', '35/49', '.1.48'],
+            ['Catalog', '56/61>0/2', '.1.60'],
             ['Document', '40/53>0/2', '.1.52'],
             ['ChartOfCharacteristicTypes', '34/59>0/2', '.1.58'],
             ['Task', '33/52', '.1.51'],
@@ -1665,6 +1749,20 @@ function fixFormatRules(R) {
         var constantKinds = R.kinds[f].Constant || {};
         var legacyConstant = constantKinds['13/11>25/21>2/3'];
         if (legacyConstant) constantKinds['11/11>24/22>2/3'] = legacyConstant;
+        if (legacyConstant) {
+            // The first constants hold their type and four ids (УТ 10.3, ibcmd 8.5.4).
+            var firstProps = Object.assign({}, legacyConstant.props);
+            propertyDefaults(firstProps, {
+                UseStandardCommands: 'true', DefaultForm: '', ExtendedPresentation: '', Explanation: '', PasswordMode: 'false', Format: '', EditFormat: '', ToolTip: '',
+                MarkNegatives: 'false', Mask: '', MultiLine: 'false', ExtendedEdit: 'false', FillChecking: 'DontCheck', ChoiceFoldersAndItems: 'Items',
+                ChoiceParameterLinks: '', ChoiceParameters: '', QuickChoice: 'Auto', ChoiceForm: '', LinkByType: '', ChoiceHistoryOnInput: 'Auto',
+                DataLockControlMode: 'Automatic', DataHistory: 'DontUse', UpdateDataHistoryImmediatelyAfterWrite: 'false',
+                ExecuteAfterWriteDataHistoryVersionProcessing: 'false'
+            });
+            ['MinValue', 'MaxValue'].forEach(function (tag) { firstProps[tag] = { conv: 'const', value: '<' + tag + ' xsi:nil="true"/>' }; });
+            constantKinds['6/8>10/2>2/3'] = Object.assign({}, legacyConstant, { props: firstProps,
+                internal: legacyConstant.internal.replace(/\{@\.1\.(\d)\}/g, function (all, cell) { return '{@.1.' + (+cell + 1) + '}'; }) });
+        }
         var historyConstant = constantKinds['14/12>27/23>2/3'];
         if (historyConstant) {
             // Version 26 ends before the history cell. The platform exports the default.
@@ -1812,7 +1910,7 @@ var BODY_ENUMS = {
     ChoiceFoldersAndItems: ['Items', 'Folders', 'FoldersAndItems'], QuickChoice: ['DontUse', 'Use', 'Auto'],
     FillChecking: ['DontCheck', 'ShowError'], FillFromFillingValue: ['false', 'true'], CreateOnInput: ['Auto', 'DontUse', 'Use'],
     ChoiceHistoryOnInput: ['Auto', 'DontUse'], Use: ['ForItem', 'ForFolder', 'ForFolderAndItem'],
-    FullTextSearch: ['DontUse', 'Use'], DataHistory: ['DontUse', 'Use'],
+    FullTextSearch: ['DontUse', 'Use'], DataHistory: ['DontUse', 'Use'], Indexing: ['DontIndex', 'Index', 'IndexWithAdditionalOrder'],
     ModifiesData: ['false', 'true'], ParameterUseMode: ['Single', 'Multiple'], Representation: ['Text', 'Picture', 'PictureAndText', 'Auto'],
     OnMainServerUnavalableBehavior: ['Auto', 'MakeDisable', 'DontChangeBehavior']
 };
@@ -1828,7 +1926,14 @@ var COMMAND_BODY = { Picture: [1, 'picture'], Representation: [2], ToolTip: [3, 
 var MEMBER_CELLS = {
     'ChartOfCharacteristicTypes/Attribute 3/8': { Use: 3, DataHistory: 5 },
     'ChartOfAccounts/AccountingFlag 6/3': { DataHistory: 2 }, 'ChartOfAccounts/ExtDimensionAccountingFlag 6/3': { DataHistory: 2 },
-    'AccountingRegister/Attribute 3/6': { FullTextSearch: 3 },
+    'AccountingRegister/Attribute 3/6': { FullTextSearch: 3 }, 'AccountingRegister/Attribute 2/4': { FullTextSearch: 3 },
+    /* the older records end with the full-text search, then with the data history (УИ in the mode of 8.3.12) */
+    'Catalog/Attribute 4/6': { DataHistory: 5 }, 'ChartOfCharacteristicTypes/Attribute 2/6': { DataHistory: 5 },
+    'ChartOfCharacteristicTypes/Attribute 1/5': { Use: 3 },
+    'InformationRegister/Attribute 2/4': { FullTextSearch: 3 }, 'InformationRegister/Attribute 3/5': { DataHistory: 4 },
+    'ChartOfCalculationTypes/Attribute 2/4': { FullTextSearch: 3 }, 'ChartOfCalculationTypes/Attribute 3/5': { FullTextSearch: 3, DataHistory: 4 },
+    'ExchangePlan/Attribute 1/4': { Indexing: 2 }, 'ExchangePlan/Attribute 6/4': { FullTextSearch: 3 }, 'Document/Attribute 6/4': { FullTextSearch: 3 },
+    'AccumulationRegister/Dimension 6/6': { FullTextSearch: 4 }, 'AccumulationRegister/Resource 4/3': { FullTextSearch: 2 },
     'Task/AddressingAttribute 4/6': { FullTextSearch: 4, DataHistory: 5 }
 };
 var ENUM_MAPS = {};
@@ -1846,6 +1951,14 @@ function recordBodyRules(R) {
                 get: function () { keep(shapes); bodyRulesOf(kind, shapes); return shapes; } });
         });
     });
+}
+/* A field body of 21 cells has no creation cell: the platform takes it from the quick choice (DontUse, Use, Auto). */
+var CREATE_BY_QUICK_CHOICE = { '0': 'Use', '1': 'DontUse', '2': 'Auto' };
+function createOnInputOfShortBody(R, rec) {
+    var choice = R.props.QuickChoice;
+    if (!/>25\/21>2\/3$/.test(rec.sig) || !choice || !/\.12$/.test(choice.path || '')) return null;
+    var value = CREATE_BY_QUICK_CHOICE[S(at(rec, choice.path))];
+    return value ? '<CreateOnInput>' + value + '</CreateOnInput>' : null;
 }
 function bodyRulesOf(kind, shapes) {
     Object.keys(shapes).forEach(function (sig) {
@@ -1882,6 +1995,52 @@ function bodyRulesOf(kind, shapes) {
         /* the use of a hierarchical object's member: the corpus had no member of the folders alone */
         if (old.Use && old.Use.conv === 'map' && old.Use.map['0'] === '<Use>ForItem</Use>') put('Use', enumRule('Use', old.Use.path));
         if (props) shapes[sig] = Object.assign({}, shape, { props: props });
+    });
+    ownCellRules(shapes);
+}
+/* A property the corpus met with one value in an older record is learned as that value, and another one would be lost.
+ * Records only grow at the end, so the cell the newer records keep it in holds it in the older one as well
+ * (ibcmd 8.5.4 on 46 configurations: the cell was right in all 183 places where the fixed value was not).
+ * Taken only where every other property of the older record lies where the newer one has it; the fixed value stays for a record without the cell. */
+function ownCellRules(shapes) {
+    var plain = function (rule) { return rule && rule.path && /^\.[\d.]+$/.test(rule.path) && rule.conv !== 'const' && rule.conv !== 'unknown'; };
+    var version = function (sig) { return sig.split('>').reduce(function (sum, part) { return sum * 1000 + (+part.split('/')[0] || 0); }, 0); };
+    var sigs = Object.keys(shapes).filter(function (sig) { return /^\d+\/\d/.test(sig) && shapes[sig].props; }).sort(function (a, b) { return version(b) - version(a); });
+    sigs.forEach(function (sig, at) {
+        var old = shapes[sig].props, tail = sig.split('>').slice(1).join('>'), size = +/^\d+\/(\d+)/.exec(sig)[1];
+        var times = {}, props = null;
+        Object.keys(old).forEach(function (tag) { if (plain(old[tag])) times[old[tag].path] = (times[old[tag].path] || 0) + 1; });
+        /* one cell of several properties: all but one were empty wherever the corpus met the record, and the cell says nothing of them */
+        var borrowed = function (tag, next) { return plain(old[tag]) && times[old[tag].path] > 1 && plain(next[tag]) && next[tag].path !== old[tag].path; };
+        sigs.slice(0, at).forEach(function (newer) {
+            if (newer.split('>').slice(1).join('>') !== tail) return;
+            var next = shapes[newer].props, same = 0, moved = false;
+            Object.keys(old).forEach(function (tag) {
+                if (!plain(old[tag]) || !plain(next[tag]) || borrowed(tag, next)) return;
+                if (old[tag].path === next[tag].path) same++; else moved = true;
+            });
+            if (moved || same < 5) return;
+            var taken = new Set(Object.keys(old).filter(function (tag) { return plain((props || old)[tag]) && !borrowed(tag, next); }).map(function (tag) { return (props || old)[tag].path; }));
+            Object.keys(old).forEach(function (tag) {
+                var rule = next[tag], cell = plain(rule) && /^\.[01]\.(\d+)/.exec(rule.path);
+                var foreign = borrowed(tag, next);
+                if (old[tag].conv !== 'const' && !foreign || props && props[tag] !== old[tag] || !cell) return;
+                if (+cell[1] >= size) {
+                    if (!foreign || !old.Comment || old[tag].path !== old.Comment.path) return;
+                    props ||= Object.assign({}, old);
+                    props[tag] = Object.assign({}, old[tag], { conv: 'const', value: '<' + tag + '/>' });
+                    return;
+                }
+                if (taken.has(rule.path)) return;
+                props ||= Object.assign({}, old);
+                props[tag] = Object.assign({}, rule);
+                delete props[tag].presence;
+                if (old[tag].conv === 'const') props[tag].older = old[tag].value;
+                if (old[tag].presence) props[tag].presence = old[tag].presence;
+                taken.add(rule.path);
+            });
+        });
+        if (props) shapes[sig] = Object.assign({}, shapes[sig], { props: props });
     });
 }
 var EXTENSION_ACTIONS = ['Error', 'Warning', 'Ignore', 'Auto'];
@@ -2210,7 +2369,8 @@ var CONV = {
         var pv = v[1] === '1' && v[2].length === 1 && v[2][0] === '0' ? { ref: '0', transparent: v[6] === '1', pixel: /^\d+$/.test(v[4]) && /^\d+$/.test(v[5]) ? { x: v[4], y: v[5] } : null } : FX.pictureValue(v, tag, FX.b64bytes);
         if (!pv || !pv.ref) return null;
         var ref = pv.ref.replace(/^0:([0-9a-f-]{36})$/, function (all, id) { return ctx.names[id] && /^CommonPicture\./.test(ctx.names[id]) ? ctx.names[id] : all; });
-        if (/^0:/.test(ref)) return null;
+        // The platform names a picture the file does not hold by its uuid (БЛМ: a common command).
+        if (/^0:/.test(ref) && !(ctx.platformExport && ctx.hasElement && UUID.test(ref.slice(2)) && !ctx.hasElement(ref.slice(2)))) return null;
         return ['<' + tag + '>', '<xr:Ref>' + ref + '</xr:Ref>', '<xr:LoadTransparent>' + (pv.transparent ? 'true' : 'false') + '</xr:LoadTransparent>'].concat(pv.pixel ? ['<xr:TransparentPixel x="' + pv.pixel.x + '" y="' + pv.pixel.y + '"/>'] : [], ['</' + tag + '>']).join(NL);
     },
     /* a command's shortcut {0, key code, modifiers}: Shift 4, Ctrl 8, Alt 16, written Ctrl+Alt+Shift+key (a scratch configuration
@@ -2242,6 +2402,7 @@ var CONV = {
     compat: function (tag, v) {
         /* the lowest mode a configuration can have is kept as 0 */
         if (v === '0' && tag === 'CompatibilityMode') return '<' + tag + '>Version8_2_16</' + tag + '>';
+        if (v === '2' && tag === 'CompatibilityMode') return '<' + tag + '>Version8_2_13</' + tag + '>';
         if (typeof v !== 'string' || !/^80[1-9]\d\d$/.test(v)) return null;
         var d = +v;
         return '<' + tag + '>Version' + Math.floor(d / 10000) + '_' + (Math.floor(d / 100) % 100) + '_' + (d % 100) + '</' + tag + '>';
@@ -2311,6 +2472,8 @@ var CONV = {
         return out.concat(['</' + tag + '>']).join(NL);
     },
     mdrefs: function (tag, v, ctx) { return mdrefs(tag, v, ctx, false); },
+    /* one object where the newer records keep a list */
+    mdrefSingle: function (tag, v, ctx) { return !UUID.test(v) ? null : v === NIL ? '<' + tag + '/>' : mdrefs(tag, ['0', '1', [{ s: '#' }, MD_REF, ['1', v]]], ctx, false); },
     mdrefsSorted: function (tag, v, ctx) { return mdrefs(tag, v, ctx, true); },
     links: function (tag, v, ctx) {
         if (!Array.isArray(v) || !/^\d+$/.test(v[1]) || !/^50\d\d$/.test(v[0])) return null;
@@ -2350,6 +2513,7 @@ var CONV = {
         out.push('</' + tag + '>');
         return out.join(NL);
     },
+    privilegedOfConstant: function (tag, v, ctx) { return '<' + tag + '>' + /^Constant\./.test(ctx.names[v] || '') + '</' + tag + '>'; },
     ref: function (tag, v, ctx) {
         /* the extended object stays an id even beside the parent (ibcmd with the parent loaded) */
         var parentOnly = tag === 'ExtendedConfigurationObject' && ctx.parentNames && ctx.parentNames[v];
@@ -2516,6 +2680,8 @@ function attributeContent(rec, ctx) {
     var out = ['<Content>'];
     for (var i = 2; i + 1 < v.length; i += 2) {
         var n = ctx.names[v[i]], c = v[i + 1], use = COMMON_ATTRIBUTE_USE[+c[1]], cond = c[2] && !/^0+-/.test(c[2]) ? ctx.names[c[2]] : '';
+        // An object the file does not hold is left out, as ibcmd does (УХ: 2 of 127).
+        if (!n && ctx.platformExport && !ctx.ext && use && UUID.test(v[i]) && ctx.hasElement && !ctx.hasElement(v[i])) continue;
         if (!n || !use || cond === undefined) return null;
         out.push('<xr:Item>', '<xr:Metadata>' + n + '</xr:Metadata>', '<xr:Use>' + use + '</xr:Use>', cond ? '<xr:ConditionalSeparation>' + cond + '</xr:ConditionalSeparation>' : '<xr:ConditionalSeparation/>', '</xr:Item>');
     }
@@ -2593,7 +2759,7 @@ function styleValue(rec, ctx) {
             (color.length === 3 && color[0] === '3' || color.length === 4 && color[0] === '4' && color[3] === '4')) t = 'auto';
         return t ? '<Value xsi:type="v8ui:Color">' + t + '</Value>' : null;
     }
-    if (v[1] === '9cd510c8-abfc-11d4-9434-004095e12fc7') { t = T.fontText(v[3], byId); return t === null ? null : '<Value xsi:type="v8ui:Font"' + t + '/>'; }
+    if (v[1] === '9cd510c8-abfc-11d4-9434-004095e12fc7') { t = T.fontText(v[3], byId, false, ctx.ext ? undefined : ctx.compat); return t === null ? null : '<Value xsi:type="v8ui:Font"' + t + '/>'; }
     /* {3, kind, {colour}, style, width, 0, line} */
     if (v[1] === '4d10ca00-111a-4d43-9c96-92cd773716de' && Array.isArray(v[3]) && BORDER_STYLES[v[3][3]]) return ['<Value xsi:type="v8ui:Border" width="' + v[3][4] + '">', '<v8ui:style xsi:type="v8ui:ControlBorderType">' + BORDER_STYLES[v[3][3]] + '</v8ui:style>', '</Value>'].join(NL);
     return null;
@@ -2640,7 +2806,7 @@ function standardTabular(rec, ctx) {
     return out.join(NL);
 }
 var STANDARD_TABULAR_SLOT = {
-    ChartOfAccounts: { '30/54>0/2': '.1.39', '32/57>0/2': '.1.39' },
+    ChartOfAccounts: { '24/48>0/2': '.1.39', '25/49>0/2': '.1.39', '30/54>0/2': '.1.39', '32/57>0/2': '.1.39' },
     ChartOfCalculationTypes: { '33/60>0/2': '.1.44', '35/63>0/2': '.1.44' }
 };
 var NUMERATOR_FIELDS = {
@@ -2758,6 +2924,8 @@ function property(tag, rule, rec, ctx) {
             }
         }
     }
+    // The descriptor of an early common form has no presentations: their cells hold its body (utp: 1/3>7/3).
+    if (!ctx.ext && rec.kind === 'CommonForm' && /^(?:ExtendedPresentation|Explanation)$/.test(tag) && !/^4\/5>/.test(rec.sig)) return '<' + tag + '/>';
     if (rec.kind === 'DocumentNumerator' && rec.sig === '3/7' && Object.hasOwn(NUMERATOR_FIELDS, tag)) {
         var field = NUMERATOR_FIELDS[tag], code = at(rec, field[0]);
         var value = field[1] ? field[1][code] : /^\d+$/.test(code) ? code : undefined;
@@ -2895,7 +3063,8 @@ CONV.stdattrs = function (tag, v, ctx, rec) {
     var newCode = Object.keys(codes).filter(function (c) { return /^(PredefinedDataName|ThisNode)$/.test(codes[c]); })[0];
     var firstVersion = Array.isArray(items[0].bag) && items[0].bag[0];
     var legacyCatalog = kind === 'Catalog' && rec.sig === '52/58>0/2' && firstVersion === '9';
-    if (newCode && (firstVersion === '8' || legacyCatalog) && !items.some(function (it) { return it.code === newCode; })) items.unshift({ code: newCode, lines: STDATTR_DEFAULT_LINES });
+    var legacyPlan = kind === 'ExchangePlan' && /^(?:2[78]|3[123])\//.test(rec.sig || '');
+    if (newCode && (firstVersion === '8' || legacyCatalog || legacyPlan) && !items.some(function (it) { return it.code === newCode; })) items.unshift({ code: newCode, lines: STDATTR_DEFAULT_LINES });
     for (var k = 0; k < items.length; k++) {
         if (items[k].lines) { out.push('<xr:StandardAttribute name="' + codes[items[k].code] + '">'); out.push.apply(out, items[k].lines); out.push('</xr:StandardAttribute>'); continue; }
         var code = items[k].code, bag = items[k].bag, name = codes[code] ||
@@ -2989,6 +3158,11 @@ function propertyDefaults(properties, defaults) {
     });
 }
 
+function propertyDefaultsOf(properties, defaults) {
+    var own = Object.assign({}, properties);
+    propertyDefaults(own, defaults);
+    return own;
+}
 function legacyAttributeEditingDefaults(properties) {
     propertyDefaults(properties, {
         PasswordMode: 'false', Format: '', EditFormat: '', ToolTip: '', MarkNegatives: 'false', Mask: '', MultiLine: 'false',
@@ -3008,6 +3182,11 @@ var LEGACY_REGISTER_MEMBER_LAYOUTS = new Set([
     'AccumulationRegister/Dimension 6/6>10/2>2/3'
 ]);
 
+var INPUT_AND_HISTORY_DEFAULTS = {
+    SearchStringModeOnInputByString: 'Begin', FullTextSearchOnInputByString: 'DontUse', ChoiceDataGetModeOnInputByString: 'Directly',
+    ChoiceHistoryOnInput: 'Auto', DataLockFields: '', DataHistory: 'DontUse', UpdateDataHistoryImmediatelyAfterWrite: 'false',
+    ExecuteAfterWriteDataHistoryVersionProcessing: 'false'
+};
 var LEGACY_METADATA_DEFAULTS = {
     'InformationRegister 15/26>0/2': {
         UseStandardCommands: 'true', AuxiliaryRecordForm: '', AuxiliaryListForm: '',
@@ -3025,10 +3204,25 @@ var LEGACY_METADATA_DEFAULTS = {
         ExecuteAfterWriteDataHistoryVersionProcessing: 'false'
     },
     'ChartOfAccounts/Attribute 1/4>27/23>2/3': { DataHistory: 'Use' },
+    'Task 32/50': { UpdateDataHistoryImmediatelyAfterWrite: 'false' },
+    'Task/Attribute 6/4>27/23>2/3': { DataHistory: 'Use' },
     'Task 31/49': { DataHistory: 'DontUse', UpdateDataHistoryImmediatelyAfterWrite: 'false' },
     'Task/Attribute 1/4>27/23>2/3': { DataHistory: 'Use' },
     'BusinessProcess 28/46': { DataHistory: 'DontUse', UpdateDataHistoryImmediatelyAfterWrite: 'false' },
+    // Records of 8.2.13 (ibcmd 8.3.27 of УПП): they end before input by string, the history of choice and the history of data.
+    'Catalog 45/52>0/2': Object.assign({ PredefinedDataUpdate: 'Auto' }, INPUT_AND_HISTORY_DEFAULTS),
+    'Document 33/45>0/2': Object.assign({ CreateOnInput: 'Use' }, INPUT_AND_HISTORY_DEFAULTS),
+    'ExchangePlan 26/40': Object.assign({ CreateOnInput: 'DontUse', IncludeConfigurationExtensions: 'false' }, INPUT_AND_HISTORY_DEFAULTS),
+    'BusinessProcess 24/41': Object.assign({ CreateOnInput: 'DontUse' }, INPUT_AND_HISTORY_DEFAULTS),
+    'ChartOfCharacteristicTypes 26/50>0/2': Object.assign({ CreateOnInput: 'DontUse', PredefinedDataUpdate: 'Auto' }, INPUT_AND_HISTORY_DEFAULTS),
+    'ChartOfAccounts 24/48>0/2': Object.assign({ CreateOnInput: 'DontUse', PredefinedDataUpdate: 'Auto' }, INPUT_AND_HISTORY_DEFAULTS),
+    'ChartOfAccounts 25/49>0/2': Object.assign({ CreateOnInput: 'DontUse', PredefinedDataUpdate: 'Auto' }, INPUT_AND_HISTORY_DEFAULTS),
+    'ChartOfAccounts/Attribute 1/4>25/21>2/3': { DataHistory: 'Use' },
+    'DocumentJournal/Command 0/2>0/3>7/12': { OnMainServerUnavalableBehavior: 'Auto' },
     'BusinessProcess/Attribute 1/4>27/23>2/3': { DataHistory: 'Use' },
+    'BusinessProcess/Attribute 6/4>27/23>2/3': { DataHistory: 'Use' },
+    'AccumulationRegister/Command 0/2>0/3>7/12': { OnMainServerUnavalableBehavior: 'Auto' },
+    'AccountingRegister 21/29>0/2': { PeriodAdjustmentLength: '0' },
     'AccountingRegister/Dimension 6/7>25/21>2/3': { CreateOnInput: 'Auto' },
     'AccountingRegister/Resource 2/6>25/21>2/3': { CreateOnInput: 'Auto' },
     'AccountingRegister/Attribute 2/4>25/21>2/3': { CreateOnInput: 'Auto' }
@@ -3067,9 +3261,9 @@ function rulesOf(fmt, kind, sig, own, profile) {
     }
     // These older records carry the same metadata cells when opened by either platform.
     if (fmt === '85') {
-        if (kind === 'Configuration' && (sig === CONFIG_PROPS + '/2>1/27>62/55>0/2' ||
+        if (kind === 'Configuration' && (sig === CONFIG_PROPS + '/2>1/27>62/55>0/2' || own && sig === CONFIG_PROPS + '/2>1/26>59/53>0/2' ||
             sig === CONFIG_PROPS + '/2>1/24>36/33>0/2')) {
-            return legacyConfiguration85Rules(rulesOf('83', kind, sig), R.Configuration[CONFIG_PROPS + '/2>1/29>76/77>0/2']);
+            return legacyConfiguration85Rules(rulesOf('83', kind, sig, own), R.Configuration[CONFIG_PROPS + '/2>1/29>76/77>0/2']);
         }
         if (kind === 'Catalog' && /^(46|47)\/53>0\/2$/.test(sig)) {
             return Object.assign({}, rulesOf('83', kind, sig), { children: R.Catalog['57/61>0/2'].children });
@@ -3078,7 +3272,7 @@ function rulesOf(fmt, kind, sig, own, profile) {
             kind === 'BusinessProcess' && sig === '25/42' ||
             /^(Task|BusinessProcess)\/Attribute$/.test(kind) && sig === '1/4>25/21>2/3' ||
             kind === 'Task/AddressingAttribute' && sig === '3/5>25/21>2/3' ||
-            kind === 'Constant' && (sig === '11/11>24/22>2/3' || sig === '13/11>25/21>2/3' || sig === '14/12>25/21>2/3') ||
+            kind === 'Constant' && (sig === '11/11>24/22>2/3' || sig === '13/11>25/21>2/3' || sig === '14/12>25/21>2/3' || sig === '6/8>10/2>2/3') ||
             kind === 'Document' && sig === '34/46>0/2' ||
             kind === 'ExchangePlan' && /^(27|28)\/41$/.test(sig) ||
             kind === 'AccumulationRegister/Resource' && sig === '4/3>25/21>2/3' ||
@@ -3169,14 +3363,17 @@ function rulesOf(fmt, kind, sig, own, profile) {
         });
         return Object.assign({}, fullConfiguration, { props: configProps });
     }
-    if (kind === 'Configuration' && /^9cd510cd-abfc-11d4-9434-004095e12fc7\/2>1\/(?:26>50\/44|27>(?:64\/57|67\/60))>0\/2$/.test(sig)) {
+    /* The records 52/46, 56/52 and 66/59 are learned from extensions, which keep a part of the properties:
+     * a configuration with one has them all (УИ in the mode of 8.3.12, ИР in that of 8.2.13). */
+    if (kind === 'Configuration' && (/^9cd510cd-abfc-11d4-9434-004095e12fc7\/2>1\/(?:26>50\/44|27>(?:64\/57|67\/60))>0\/2$/.test(sig) ||
+        own && /^9cd510cd-abfc-11d4-9434-004095e12fc7\/2>1\/(?:26>(?:52\/46|56\/52)|27>66\/59)>0\/2$/.test(sig))) {
         var configuration = k['9cd510cd-abfc-11d4-9434-004095e12fc7/2>1/28>68/61>0/2'];
         var legacyConfiguration = configurationRules(configuration, sig, own);
-        if (fmt === '85' && own && sig.indexOf('>64/57>') >= 0) {
+        if (fmt === '85' && own && />(?:64\/57|66\/59)>/.test(sig)) {
             // The 8.5 XML includes an empty list for this older body.
             propertyDefaults(legacyConfiguration.props, { AllowedIncomingShareRequestTypes: '' });
         }
-        if (fmt === '85' && own && sig.indexOf('>50/44>') >= 0) {
+        if (fmt === '85' && own && />(?:50\/44|52\/46|56\/52)>/.test(sig)) {
             propertyDefaults(legacyConfiguration.props, {
                 AdditionalFullTextSearchDictionaries: '', AuxiliaryReportForm: '', AuxiliaryReportVariantForm: '',
                 AuxiliaryReportSettingsForm: '', AuxiliaryDynamicListSettingsForm: '', AuxiliaryDataHistoryChangeHistoryForm: '',
@@ -3220,7 +3417,7 @@ function rulesOf(fmt, kind, sig, own, profile) {
             SearchStringModeOnInputByString: 'Begin', FullTextSearchOnInputByString: 'DontUse',
             ChoiceDataGetModeOnInputByString: 'Directly', AuxiliaryObjectForm: '', AuxiliaryFolderForm: '',
             AuxiliaryListForm: '', AuxiliaryChoiceForm: '', AuxiliaryFolderChoiceForm: '',
-            IncludeHelpInContents: 'true', BasedOn: '', DataLockControlMode: 'Automatic', FullTextSearch: 'Use',
+            IncludeHelpInContents: 'true', BasedOn: '', DataLockFields: '', DataLockControlMode: 'Automatic', FullTextSearch: 'Use',
             ObjectPresentation: '', ExtendedObjectPresentation: '', ListPresentation: '', ExtendedListPresentation: '',
             Explanation: '', CreateOnInput: 'Use', ChoiceHistoryOnInput: 'Auto', DataHistory: 'DontUse',
             UpdateDataHistoryImmediatelyAfterWrite: 'false', ExecuteAfterWriteDataHistoryVersionProcessing: 'false'
@@ -3256,6 +3453,10 @@ function rulesOf(fmt, kind, sig, own, profile) {
         var processorAttribute = k['0/2>27/23>2/3'], processorAttributeProps = Object.assign({}, processorAttribute.props);
         legacyAttributeEditingDefaults(processorAttributeProps);
         return Object.assign({}, processorAttribute, { props: processorAttributeProps });
+    }
+    if (own && kind === 'ChartOfCharacteristicTypes' && sig === '33/57>0/2') {
+        // The rules of this record come from adopted objects; its cells are those of the later one without its last two.
+        return Object.assign({}, k['34/59>0/2'], { props: propertyDefaultsOf(k['34/59>0/2'].props, { UpdateDataHistoryImmediatelyAfterWrite: 'false' }) });
     }
     if (kind === 'ChartOfCharacteristicTypes' && sig === '11/37>0/2' && k['34/59>0/2']) {
         var characteristic = k['34/59>0/2'], characteristicProps = Object.assign({}, characteristic.props, {
@@ -3308,6 +3509,19 @@ function rulesOf(fmt, kind, sig, own, profile) {
         var priorForm = sig.replace(/15\/7$/, '14/6');
         return formDescriptorRules(fmt, k[priorForm], priorForm, kind);
     }
+    // An exchange plan's attribute of version 2 has the layout of version 3, not of the tabular 8/5 (БЛМ: filling values).
+    if (kind === 'ExchangePlan/Attribute' && sig === '2/5>27/23>2/3' && k['3/5>27/23>2/3']) return k['3/5>27/23>2/3'];
+    // A task's tabular attribute without the history of data: no filling value, as in the later 8/5 (БЛМ).
+    if (/^(?:Task|BusinessProcess|ChartOfCalculationTypes)\/Attribute$/.test(kind) && sig === '6/4>27/23>2/3' && k['8/5>27/23>2/3']) return k['8/5>27/23>2/3'];
+    // The help flag of an earlier command is in its sixth cell too (УК: one of 525 commands has it).
+    if (kind === 'CommonCommand' && /^2\/2>[01]\/3>[78]\/12$/.test(sig) && k[sig]?.props.IncludeHelpInContents?.conv === 'const') {
+        var help = k[sig].props.IncludeHelpInContents;
+        return Object.assign({}, k[sig], { props: Object.assign({}, k[sig].props, { IncludeHelpInContents: { path: '.1.1.2.6', conv: 'map',
+            map: { '0': help.value, '1': help.value.replace('false', 'true') }, presence: help.presence } }) });
+    }
+    // The configurations between the two records read by the rules of the later one, as far as their cells go (Альфа: 59/53).
+    if (kind === 'Configuration' && own && sig === CONFIG_PROPS + '/2>1/26>59/53>0/2' && k[CONFIG_PROPS + '/2>1/27>62/55>0/2'])
+        return configurationRules(k[CONFIG_PROPS + '/2>1/27>62/55>0/2'], sig, own);
     if (k[sig]) {
         if (own && kind === 'Document' && sig === '38/51>0/2') {
             return Object.assign({}, k[sig], { props: Object.assign({}, k[sig].props, {
@@ -3337,8 +3551,26 @@ function rulesOf(fmt, kind, sig, own, profile) {
         for (var i = 0; i < a.length; i++) if (a[i].split('/')[1] === b[i].split('/')[1]) score++;
         if (score > bestScore) { bestScore = score; best = s; }
     });
-    return best ? k[best] : null;
+    if (!best) return null;
+    return Object.assign({}, k[best], { nearest: NEAREST_PROVED.indexOf(kind + ' ' + sig) < 0 });
 }
+/* Records without rules of their own that the rules of the nearest one read as the platform does (ibcmd 8.5.4, whole configurations). */
+var NEAREST_PROVED = ['InformationRegister/Command 0/2>0/3>7/12', 'DataProcessor/Command 0/2>0/3>7/12', 'Report/Command 0/2>0/3>7/12', 'Form 14/6', 'AccumulationRegister/Command 0/2>0/3>7/12', 'AccountingRegister 21/29>0/2', 'CommonPicture 2/3', 'StyleItem 1/4', 'Task 31/49', 'Task 32/50',
+    'Task/Attribute 1/4>27/23>2/3', 'Task/Attribute 6/4>27/23>2/3', 'Task/AddressingAttribute 3/5>27/23>2/3', 'BusinessProcess 28/46',
+    'BusinessProcess/Attribute 1/4>27/23>2/3', 'ChartOfCharacteristicTypes/Attribute 6/4>27/23>2/3', 'ExchangePlan 34/47',
+    'ExchangePlan/Attribute 2/5>27/23>2/3', 'Catalog/Command 0/2>0/4>0/3>7/12', 'CommonTemplate 3/4', 'SessionParameter 0/3>2/3', 'Interface 5/4',
+    'InformationRegister 15/26>0/2', 'InformationRegister/Attribute 2/4>10/2>2/3', 'AccumulationRegister 14/21>0/2',
+    'AccumulationRegister/Resource 4/3>10/2>2/3', 'AccumulationRegister/Attribute 2/4>10/2>2/3', 'Catalog/TabularSection 1/3>2/6>0/2',
+    'ChartOfAccounts 30/54>0/2', 'ChartOfAccounts/Attribute 1/4>27/23>2/3', 'ChartOfAccounts/AccountingFlag 5/2>27/23>2/3',
+    'ChartOfAccounts/ExtDimensionAccountingFlag 5/2>27/23>2/3', 'AccountingRegister 20/29>0/2', 'AccountingRegister/Dimension 6/7>25/21>2/3',
+    'AccountingRegister/Resource 2/6>25/21>2/3', 'AccountingRegister/Attribute 2/4>25/21>2/3', 'ChartOfCalculationTypes/Attribute 7/5>27/23>2/3',
+    'Configuration ' + CONFIG_PROPS + '/2>1/26>52/46>0/2',
+    // УПП 1.3 in the mode of 8.2.13
+    'Constant 11/11>25/21>2/3', 'Catalog 45/52>0/2', 'Document 33/45>0/2', 'Document/Command 0/2>0/4>0/3>7/12', 'DocumentJournal/Command 0/2>0/3>7/12',
+    'BusinessProcess 24/41', 'ExchangePlan 26/40', 'ChartOfCharacteristicTypes 26/50>0/2', 'ChartOfAccounts 24/48>0/2', 'ChartOfAccounts 25/49>0/2',
+    'ChartOfAccounts/Attribute 1/4>25/21>2/3', 'ChartOfAccounts/AccountingFlag 5/2>25/21>2/3', 'ChartOfAccounts/ExtDimensionAccountingFlag 5/2>25/21>2/3',
+    'CalculationRegister/Resource 4/3>25/21>2/3', 'CalculationRegister/Attribute 2/5>25/21>2/3', 'CalculationRegister/Dimension 5/7>25/21>2/3',
+    'Recalculation 3/9>0/2'];
 
 function ownLegacyDocumentRules(fmt, signature) {
     var early = signature === '34/46>0/2';
@@ -3517,6 +3749,42 @@ function configurationRules(record, signature, own) {
             UsePurposes: Object.assign({}, purposes, { presence: { path: purposesState, present: ['2', '1', '3'] } })
         }) });
     }
+    /* the first roots keep one role of the new objects (УТ 10.3) */
+    if (signature.indexOf('>36/33>') >= 0 && record.props.DefaultRoles?.conv === 'unknown') {
+        record = Object.assign({}, record, { props: Object.assign({}, record.props, {
+            DefaultRoles: Object.assign({}, record.props.DefaultRoles, { path: '.3.1.1.12', conv: 'mdrefSingle' }),
+            // the compact code of 8.2.13, as the later roots have it beside the numbers of the versions
+            CompatibilityMode: Object.assign({}, record.props.CompatibilityMode, {
+                over: { path: '.3.1.1.26', map: { '2': '<CompatibilityMode>Version8_2_13</CompatibilityMode>' } }
+            })
+        }) });
+    }
+    // These roots keep the mode in the cell of the later ones (РИТ, 62/55: 80318 read as 8.2.16 before).
+    // So do their other properties: a root only grows at the end (the default report form, the brief information).
+    var early = own && />(36\/33|59\/53|62\/55)>/.exec(signature), later = early && rules().kinds['83']?.Configuration?.[CONFIG_PROPS + '/2>1/28>68/61>0/2'];
+    if (later) {
+        later = configurationRules(later, CONFIG_PROPS + '/2>1/28>68/61>0/2', true);
+        var length = Number(early[1].split('/')[1]), cells = Object.assign({}, record.props);
+        Object.keys(cells).forEach(function (name) {
+            var cell = /^\.3\.1\.1\.(\d+)(?:\.|$)/.exec(later.props[name]?.path || '');
+            if (!cell || +cell[1] >= length || cells[name].path === later.props[name].path || name === 'ConfigurationExtensionCompatibilityMode') return;
+            if (early[1] === '36/33' && name === 'DefaultRoles') return;
+            cells[name] = Object.assign({}, later.props[name], cells[name].over ? { over: cells[name].over } : null);
+        });
+        record = Object.assign({}, record, { props: cells });
+    }
+    // Their learned cell is the signature of the file, empty in an unsigned one (PayDesk is signed). The dictionaries are in cell 18;
+    // the platform has no place for the other two and drops them on import (ibcmd 8.5.4).
+    if (record.props.AdditionalFullTextSearchDictionaries?.path === '.10.0.1') {
+        var unsigned = {};
+        ['AdditionalFullTextSearchDictionaries', 'RequiredMobileApplicationPermissions', 'MobileApplicationURLs'].forEach(function (name) {
+            var rule = record.props[name];
+            if (rule?.path !== '.10.0.1') return;
+            unsigned[name] = name === 'AdditionalFullTextSearchDictionaries' ? { path: '.3.1.1.18', conv: 'mdrefs', presence: rule.presence }
+                : { conv: 'const', value: '<' + name + '/>', presence: rule.presence };
+        });
+        record = Object.assign({}, record, { props: Object.assign({}, record.props, unsigned) });
+    }
     var extensionProperties = {};
     var mapping = 'KeepMappingToExtendedConfigurationObjectsByIDs';
     if (record.props[mapping] && />(63\/56|68\/61|76\/77|79\/81)>/.test(signature)) {
@@ -3579,7 +3847,7 @@ function configurationRules(record, signature, own) {
             } }
         }) });
     }
-    var version50 = signature.indexOf('>50/44>') >= 0;
+    var version50 = />(?:50\/44|52\/46|56\/52)>/.test(signature);
     var version64 = signature.indexOf('>64/57>') >= 0;
     var version67 = signature.indexOf('>67/60>') >= 0;
     var version76 = />((76\/77)|(79\/81))>/.test(signature);
@@ -4265,6 +4533,10 @@ function kindProperties(kind) {
     });
     return (kindPropertiesCache[kind] = all);
 }
+/* Since the mode of 8.3.3 the record and the record set of an external source's table are the table's (ibcmd 8.5.4, modes 8.2.16 to 8.3.27). */
+function externalRecordType(ctx, line) {
+    return ctx.compat > 0 && ctx.compat < 80303 ? line : line.replace(/name="ExternalDataSourceRecord(?=(?:Set)?\.)/, 'name="ExternalDataSourceTableRecord');
+}
 function internalBlock(ctx, kind, R, rec, owner, notes, where) {
     var tpl = R.internal || '-', gen = [];
     /* most samples of the kind have no generated types, some do: they are there when their ids are */
@@ -4273,7 +4545,7 @@ function internalBlock(ctx, kind, R, rec, owner, notes, where) {
     else if (tpl !== '-' && tpl !== '<InternalInfo/>') {
         var t = internalLines(tpl, rec, owner, kind);
         if (t === null) notes.push(where + ': InternalInfo не переведён');
-        else gen = t.split(NL).slice(1, -1);
+        else gen = t.split(NL).slice(1, -1).map(function (line) { return externalRecordType(ctx, line); });
     }
     var PS = rules().pstate || {}, order = (PS.order || {})[kind] || [], nb = rec.nb, ps = [];
     /* an object of the extension's own writes no states: only an adopted one extends properties
@@ -4372,17 +4644,28 @@ function fromOtherShapes(ctx, kind, rec, p) {
     return null;
 }
 function elementLines(ctx, kind, rec, owner, notes, where, children, ownerKind) {
+    // A configuration can keep an object still borrowed from its former parent (БЛМ, РИТ): the platform writes it as an extension does.
+    if (ctx.platformExport && !ctx.ext && isStr(rec.nb?.[2]) && rec.nb[2].s === rec.name && rec.nb[5] === '1') ctx = Object.assign(Object.create(ctx), { ext: true });
     var R = kind === 'Configuration' && ctx.ext && extensionRootRules(ctx.fmt, rec.sig) || rulesOf(ctx.fmt, kind, rec.sig, !ctx.ext, ctx.profile);
     if (ctx.ext) R = adoptedRules(kind, R, ctx.profile);
     var tag = kind.split('/').pop();
     var out = ['<' + tag + ' uuid="' + rec.id + '">'];
     rec.kind = kind;
+    if (ctx.platformExport && COVERAGE.observer && R) COVERAGE.observer.record(kind, rec, where, function (copy) {
+        var left = [], text = elementLines(ctx, kind, copy, owner, left, where, children, ownerKind);
+        return text + left.join(NL);
+    });
+    else if (ctx.platformExport && R) {
+        var unusual = COVERAGE.recordNote(kind, rec);
+        if (unusual) notes.push(where + ': ' + unusual);
+    }
     if (!R) {
         notes.push(where + ': нет правил для ' + kind + ' ' + rec.sig);
         if (ctx.typeDescriptorsOnly) return typeDescriptorLines(tag, out[0], [], children);
         out.push('<Properties>', '<Name>' + esc(rec.name) + '</Name>', '</Properties>', '</' + tag + '>');
         return out.join(NL);
     }
+    if (R.nearest && ctx.platformExport) notes.push(where + ': запись ' + rec.sig + ' не проверена, правила взяты от похожей');
     if (ctx.requireComplete && ctx.profile !== '854') {
         var templateType = R.props.TemplateType;
         var analytics = kind === 'Report' && rec.sig === '21/20>0/2' && at(rec, '.1.19');
@@ -4450,7 +4733,7 @@ function elementLines(ctx, kind, rec, owner, notes, where, children, ownerKind) 
         var multiType = typeProperty && ctx.ext && extendedType(rec.nb, typeProperty);
         if (p === 'Type' && !memberTypeVisible(ctx.ext, kind, rec)) return;
         if (rule?.omitCell !== undefined && at(rec, rule.path) === rule.omitCell) return;
-        if (p === 'BinaryDataStorageLocationUse' && rule && S(at(rec, rule.path)) === '0') return;
+        if (p === 'BinaryDataStorageLocationUse' && rule && /^(?:0|undefined)$/.test(S(at(rec, rule.path)))) return;
         /* The explicit {0} wrapper disables the whole standard-attribute
          * block, even when a learned rule implies presence for own objects. */
         if (p === 'StandardAttributes' && !ctx.ext &&
@@ -4479,6 +4762,7 @@ function elementLines(ctx, kind, rec, owner, notes, where, children, ownerKind) 
             else if (p === 'Synonym') v = CONV.loc(p, header[3]);
             else if (p === 'Comment') v = CONV.str(p, header[4]);
         }
+        if (p === 'CreateOnInput') v = createOnInputOfShortBody(R, rec) || v;
         if (v === null) v = fromOtherShapes(ctx, kind, rec, p);
         if (v === null && legacyDefaults?.[p]) v = legacyDefaults[p].value;
         /* of every shape: a non-periodic register filters by period never (380 of 380) */
@@ -4660,7 +4944,7 @@ async function dumpInfo(ctx, versions, notes, objects, load) {
          * the dump lists neither (УТ 10.3) */
         /* Deleted property streams can retain their versions after the data is removed. */
         if (!name && !ctx.ext && (id === ctx.configPropertiesId || id.indexOf(ctx.rootId + '.') === 0 && UUID.test(id.slice(ctx.rootId.length + 1)) ||
-            id.indexOf('.') > 0 && ctx.has && !ctx.has(id))) {
+            (id.indexOf('.') > 0 || UUID.test(id) && !registered.has(id)) && ctx.has && !ctx.has(id))) {
             if (ctx.onVendorVersion && id.indexOf(ctx.rootId + '.') === 0 &&
                 UUID.test(id.slice(ctx.rootId.length + 1)) && UUID.test(stamp)) ctx.onVendorVersion(id, stamp);
             expected--;
@@ -4753,7 +5037,9 @@ async function dumpInfo(ctx, versions, notes, objects, load) {
         notes.push('ConfigDumpInfo.xml: не сопоставлены потоки (' + Array.from(unknown).join(', ') + ')' + detail);
         return null;
     }
-    if (zeroVersions) {
+    /* With the platform's own XML asked for, a zero version stays as it is stored: the next incremental export takes the object
+     * for a changed one and writes it again. */
+    if (zeroVersions && !ctx.platformExport) {
         notes.push('ConfigDumpInfo.xml: в CF нулевые версии действующих потоков (' + zeroVersions + ', первый: ' + firstZeroVersion +
             '). Штатная выгрузка вычисляет их при загрузке CF.');
     }
@@ -4889,8 +5175,27 @@ function xmlCompatibilityMode(xml, extension) {
     return match ? +match[1] * 10000 + +match[2] * 100 + +match[3] : null;
 }
 
+/* The platform finds a stream by its uuid in any case: an old file keeps <UUID>.0 of a picture in capitals beside the small letters of its object. */
+function sourceOfAnyCase(source) {
+    var names = typeof source.names === 'function' && source.names();
+    if (!Array.isArray(names)) return source;
+    var capital = names.filter(function (name) { return /^[0-9A-F]{8}-[0-9A-F]{4}-/.test(name) && name !== name.toLowerCase(); });
+    if (!capital.length) return source;
+    var known = new Set(names), stored = new Map();
+    capital.forEach(function (name) {
+        var small = name.toLowerCase();
+        if (!known.has(small)) stored.set(small, name);
+    });
+    if (!stored.size) return source;
+    return Object.assign({}, source, {
+        names: function () { return names.map(function (name) { return stored.get(name.toLowerCase()) === name ? name.toLowerCase() : name; }); },
+        has: function (name) { return stored.has(name) || known.has(name); },
+        load: function (name) { return source.load(stored.get(name) || name); }
+    });
+}
 function unpackConfiguration(source, opts) {
     opts = opts || {};
+    source = sourceOfAnyCase(source);
     var notes = [], files = {}, R = rules(), written = 0;
     /* with opts.onFile(path, data) → Promise the files go out object by object
      * and are not kept: a configuration's export can be gigabytes */
@@ -5042,6 +5347,9 @@ function unpackConfiguration(source, opts) {
         var ctx = { fmt: fmt, profile: profile, ext: isExt, withParent: !!opts.withParent, names: {}, types: {}, anyIB: version >= 80324, html82: html82, has: function (n) { return source.has(n); }, parentInfo: !!opts.parentInfo, preserveFormColumnGroups: !!opts.preserveFormColumnGroups, saveLarge: opts.saveLarge, onSpreadsheetRows: opts.onSpreadsheetRows, onSpreadsheetObjects: opts.onSpreadsheetObjects, onSpreadsheetGroupLevels: opts.onSpreadsheetGroupLevels, onSpreadsheetChartIds: opts.onSpreadsheetChartIds, onSpreadsheetViewFlags: opts.onSpreadsheetViewFlags, onMobileCompanionSignature: opts.onMobileCompanionSignature };
         var objects = [], styleItemOrder = new Map();
         ctx.requireComplete = opts.requireComplete;
+        /* The caller wants the platform's own XML, not everything the binary holds: what ibcmd was seen to leave out of its
+         * export without a word is left out the same way instead of being reported as untranslated. */
+        ctx.platformExport = !isExt && !!opts.platformExport;
         ctx.onVendorVersion = opts.onVendorVersion;
         ctx.onOmittedVendorArchive = opts.onOmittedVendorArchive;
         groups.forEach(function (g) {
@@ -5064,7 +5372,7 @@ function unpackConfiguration(source, opts) {
         if (opts.requireComplete && !opts.only && !opts.noRoot) {
             var rootRecord = recordOf(cfg, null, false);
             var roles = rootRecord && rulesOf(ctx.fmt, 'Configuration', rootRecord.sig, !ctx.ext, ctx.profile)?.props.DefaultRoles;
-            if (roles?.conv === 'unknown' && (!ctx.ext || present(roles, rootRecord))) {
+            if ((roles?.conv === 'unknown' || roles?.conv === 'mdrefSingle' && !UUID.test(at(rootRecord, roles.path))) && (!ctx.ext || present(roles, rootRecord))) {
                 notes.push('Configuration: не переведены свойства DefaultRoles');
                 return st;
             }
@@ -5113,7 +5421,7 @@ function unpackConfiguration(source, opts) {
                     if (storage && pattern.length === 2) (ctx.constantsValueStorage ||= {})[o.id] = true;
                     // The earliest value layout uses the platform's implicit default.
                     var legacyDefault = body[0] === '11' && body.length === 11 &&
-                        (body[7] === '1' || rec.sig === '11/11>24/22>2/3');
+                        (body[7] === '1' || /^11\/11>2[45]\//.test(rec.sig));
                     var currentDefault = (body[0] === '14' || body[0] === '16') && body[11] === '1';
                     if ((legacyDefault || currentDefault) && UUID.test(String(body[10]))) {
                         (ctx.constantsUseAlways ||= {})[o.id] = storage ? 'storage' : 'value';
@@ -5388,6 +5696,7 @@ function unpackConfiguration(source, opts) {
         ctx.preserveOwnedRoleDenials = isExt && opts.requireComplete && !opts.platformRoleXml;
         ctx.materializeSpreadsheetCharts = !isExt && (opts.requireComplete || opts.materializeSpreadsheetCharts);
         ctx.platformLanguage = !isExt && opts.platformLanguage;
+        ctx.hasElement = source.has && function (name) { return source.has(name); };
         ctx.onLineNumberRights = !isExt && opts.onLineNumberRights;
         ctx.onUnresolvedRoleRights = (!isExt || ctx.parentNames) && opts.onUnresolvedRoleRights;
         ctx.onUnresolvedExchangeContent = !isExt && opts.onUnresolvedExchangeContent;
@@ -5499,7 +5808,7 @@ function index(ctx, kind, rec, full, owner) {
     if (!t) return;
     var lines = t.split(NL);
     for (var i = 0; i < lines.length; i++) {
-        var m = lines[i].match(/<xr:GeneratedType name="([^"]+)" category="([^"]+)">/);
+        var m = externalRecordType(ctx, lines[i]).match(/<xr:GeneratedType name="([^"]+)" category="([^"]+)">/);
         if (!m) continue;
         var tid = (lines[i + 1].match(/<xr:TypeId>([^<]+)/) || [])[1];
         if (tid) ctx.types[tid] = m[1];
@@ -5738,7 +6047,10 @@ function exchangeContent(ctx, t, notes, base, stream) {
     items.slice().sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; }).forEach(function (item) {
         var id = item[0], name = ctx.names[id];
         if (!name) {
-            if (capture && !ctx.types[id] && !ctx.has(id) && !ctx.has(id + '.0')) detached = true;
+            var absent = !ctx.types[id] && !ctx.has(id) && !ctx.has(id + '.0');
+            // The platform leaves an object the file does not hold out of the content (ЗУПКОРП: МиграцияПриложений).
+            if (absent && ctx.platformExport) return;
+            if (capture && absent) detached = true;
             else notes.push(base + ': состав плана обмена, неизвестный объект ' + id);
             return;
         }
@@ -5783,7 +6095,7 @@ function aggregateFiles(ctx, object, base, load, files, notes) {
             notes.push(base + ': ошибка чтения агрегатов (' + err.message + ')');
             return;
         }
-        var xml = aggregateXml(ctx, t);
+        var xml = aggregateXml(ctx, t, ctx.names[object.id]);
         if (xml) files[base + '/Ext/Aggregates.xml'] = xml;
         else if (xml === null) notes.push(base + ': структура агрегатов не распознана');
         if (xml !== null) ctx.onCfAggregateLayout?.(object.id + '.3', t);
@@ -5792,7 +6104,7 @@ function aggregateFiles(ctx, object, base, load, files, notes) {
 
 /* A value table: the first three columns describe the aggregate, the
  * remaining Boolean columns describe the dimensions by their typed ids. */
-function aggregateXml(ctx, t) {
+function aggregateXml(ctx, t, register) {
     function ref(v) {
         return Array.isArray(v) && isStr(v[0]) && v[0].s === '#' && v[1] === AGGREGATE_REF &&
             Array.isArray(v[2]) && v[2][0] === '1' && UUID.test(v[2][1]) ? v[2][1] : null;
@@ -5821,6 +6133,16 @@ function aggregateXml(ctx, t) {
         if (!name) return null;
         dimensions.push({ name: name, slot: positions.get(column[0]) });
     }
+    /* the dimensions go in the register's order; one added after the aggregates has no column and is written as false */
+    if (register) {
+        var listed = new Map(dimensions.map(function (dimension) { return [dimension.name, dimension]; }));
+        var own = Object.values(ctx.names).filter(function (name) {
+            return String(name).startsWith(register + '.Dimension.') && name.split('.').length === 4;
+        });
+        if (dimensions.every(function (dimension) { return own.includes(dimension.name); })) {
+            dimensions = own.map(function (name) { return listed.get(name) || { name: name, slot: null }; });
+        }
+    }
     var head = '<AccumulationRegisterAggregates xmlns="http://v8.1c.ru/8.3/xcf/extrnprops" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="' + extVersion(ctx) + '"';
     var out = [head + '>'];
     for (var i = 2; i < list.length; i++) {
@@ -5834,7 +6156,7 @@ function aggregateXml(ctx, t) {
         if (dimensions.length) {
             out.push('\t\t<Dimensions>');
             for (var j = 0; j < dimensions.length; j++) {
-                var dimension = dimensions[j], enabled = value(row[3 + dimension.slot], 'B');
+                var dimension = dimensions[j], enabled = dimension.slot === null ? '0' : value(row[3 + dimension.slot], 'B');
                 if (enabled !== '1' && enabled !== '0') return null;
                 out.push('\t\t\t<Dimension ref="' + esc(dimension.name) + '">' + (enabled === '1' ? 'true' : 'false') + '</Dimension>');
             }
@@ -6036,6 +6358,7 @@ function formFiles(ctx, o, m, mbase, load, files, notes) {
             /* an extension's form or a configuration's: the 8.5 defaults are the extension's */
             fo.ext = !!ctx.ext;
             fo.compat = ctx.compat;
+            fo.platformExport = ctx.platformExport;
             fo.withParent = !!ctx.withParent;
             fo.parentUsesModernGroupBehavior = ctx.parentUsesModernGroupBehavior;
             fo.preserveFormColumnGroups = ctx.preserveFormColumnGroups;
@@ -6057,6 +6380,14 @@ function formFiles(ctx, o, m, mbase, load, files, notes) {
             if (ctx.compat && ctx.compat < 80319) fo.noDcssch = true;
             var detached = [];
             if (ctx.onDetachedFormFields) fo.onDetachedFormField = function (row) { detached.push(row); };
+            if (ctx.platformExport && COVERAGE.observer) COVERAGE.observer.form(form.tree, mbase + '/Ext/Form.xml', function (copy) {
+                var x = FX.formXml(copy, fo);
+                return x.text + x.notes.join(NL);
+            });
+            else if (ctx.platformExport) {
+                var unusualCell = COVERAGE.formNote(form.tree, FX);
+                if (unusualCell) notes.push(mbase + ': ' + unusualCell);
+            }
             var fx = FX.formXml(form.tree, fo);
             if (detached.length) {
                 if (!FX._.validDetachedFormFields(detached)) notes.push(mbase + ': некорректные неразрешённые поля формы');
@@ -6515,7 +6846,7 @@ function topObjectExists(ctx, full) {
  * parts the "for attributes" flag, else the "for new objects" one. The
  * objects go by their uuid. */
 var accountingDimensionSlot = FX._.accountingDimensionSlot, accountingDimensionName = FX._.accountingDimensionName;
-var RIGHT_PARTS = /\.(Attribute|TabularSection|Dimension|Resource|StandardAttribute|StandardTabularSection|AccountingFlag|ExtDimensionAccountingFlag|AddressingAttribute)$/;
+var RIGHT_PARTS = /\.(Attribute|TabularSection|Dimension|Resource|StandardAttribute|StandardTabularSection|AccountingFlag|ExtDimensionAccountingFlag|AddressingAttribute|Table\.Field)$/;
 function kindOfName(full) { return full.split('.').filter(function (x, i) { return i % 2 === 0; }).join('.'); }
 /* uuid → right, over the kinds; a uuid known under several names in them stays out */
 var anyRights = null;
@@ -6531,7 +6862,7 @@ function anyRight(RR) {
     return map;
 }
 var LINE_NUMBER_RIGHT_CODES = {
-    Catalog: '-10', Document: '-10', ExchangePlan: '-10', ChartOfCharacteristicTypes: '-10',
+    Catalog: '-10', Document: '-10', ExchangePlan: '-10', ChartOfCharacteristicTypes: '-10', BusinessProcess: '-10', Task: '-10',
     DataProcessor: '-3', Report: '-3', ChartOfCalculationTypes: '-100'
 };
 function hiddenLineNumberRight(entry, names) {
@@ -6700,11 +7031,28 @@ function unresolvedRoleRight(entry, extension) {
     return b.length === 5 && b[1] === 'c6de80da-a4f7-4ce9-bbeb-0b00ea564ec1' &&
         b[3] === 'aa6448f2-be0f-42ea-ba26-1af7f52b5b65' && b[2] === b[4] && (b[2] === '-1' || b[2] === '1');
 }
+/* Two rights of older roles no standard attribute has any more: not in the platform's export (ИР, ТОИР: ibcmd 8.5.4). */
+var EXTERNAL_SOURCE_RIGHTS = {
+    ExternalDataSource: { 'c6de80da-a4f7-4ce9-bbeb-0b00ea564ec1': 'Use', '900e3c92-6e18-4874-846a-b28780b5b54c': 'Administration',
+        'aad14f33-8a70-48dd-acd1-a661fe5b4263': 'StandardAuthenticationChange', '669fef9d-9d4c-4333-8237-66351429d935': 'SessionStandardAuthenticationChange',
+        '963624dc-9b02-4c20-a3f0-015ac64c6d81': 'SessionOSAuthenticationChange' },
+    'ExternalDataSource.Table': { '1c87578f-9e09-4ec0-a991-5629c87b1588': 'Read', '33200740-82b0-4de7-8556-d3fb25ca4328': 'Insert',
+        '287b74b8-3a66-4a76-ba27-4f1f6a93770e': 'Update', 'c0028105-4cc1-41ca-aef1-bfbd8fc8f8c4': 'Delete',
+        'aa6448f2-be0f-42ea-ba26-1af7f52b5b65': 'View', 'fb88c756-91c9-4351-9cdf-e027879886c6': 'InteractiveInsert',
+        'b7bab52d-c1b1-4bd8-8276-02db08d42352': 'Edit', 'b53db6ed-6e5b-4035-8d24-f10083d646ed': 'InteractiveDelete',
+        'b5f861d3-d9c5-45ec-98bf-0ed4d489a351': 'InputByString' }
+};
+var STALE_ATTRIBUTE_RIGHTS = { '1c87578f-9e09-4ec0-a991-5629c87b1588': true, '33200740-82b0-4de7-8556-d3fb25ca4328': true };
 function rightsXml(ctx, t, notes, where, ownRole, onHiddenRight, onUnresolvedRight, onProjectedRights) {
+    if (ctx.platformExport && COVERAGE.observer) COVERAGE.observer.role(t, where + '/Ext/Rights.xml', function (copy) { var left = []; return rightsXml(ctx, copy, left, where, ownRole) + left.join(NL); });
+    else if (ctx.platformExport) {
+        var unusual = COVERAGE.roleNote(t);
+        if (unusual) notes.push(where + ': права: ' + unusual);
+    }
     var RR = rules().rights;
     if (!RR || !Array.isArray(t) || !Array.isArray(t[1])) { notes.push(where + ': права не распознаны'); return null; }
     var fNew = t[3] === '1', fAttr = t[4] === '0' || t[4] === '1', fInd = t[5] === '1';
-    var legacyHistory = !ctx.ext && ctx.compat > 0 && ctx.compat <= 80308 && t[0] === '10';
+    var legacyHistory = !ctx.ext && ctx.compat > 0 && ctx.compat <= 80310 && /^(?:8|9|10)$/.test(t[0]);
     var objs = [];
     t[1].slice(1).forEach(function (it, index) {
         if (!Array.isArray(it) || !Array.isArray(it[0]) || !Array.isArray(it[1])) return;
@@ -6746,14 +7094,19 @@ function rightsXml(ctx, t, notes, where, ownRole, onHiddenRight, onUnresolvedRig
         else if (Array.isArray(ref) && ctx.names[ref[1]]) {
             var ownerFull = ctx.names[ref[1]], sn = ((rules().bag || {}).codes || {})[kindOfName(ownerFull).replace(/\./g, '/')];
             var n = sn && sn['{' + ref[0] + '}'];
+            /* a role in the mode of 8.2.13 names the registration period as the period, in 8.2.16 no longer */
+            if (n === 'RegistrationPeriod' && ctx.compat > 0 && ctx.compat < 80216) n = 'Period';
             if (n) { full = ownerFull + '.StandardAttribute.' + n; key = ref[1] + ':' + (1000 + +ref[0]); }
         }
+        // The platform leaves the rights of an object out when the file does not hold it (БЛМ: one uuid in three roles).
+        if (!full && ctx.platformExport && typeof ref === 'string' && h[1] === ref && ctx.hasElement && !ctx.hasElement(ref)) return;
         if (!full) { notes.push(where + ': объект прав не найден ' + S(h)); return; }
         var kind = kindOfName(full);
         // Retain the binary row but emit only applicable rights when old object cells occur on the configuration itself.
         var staleConfiguration = kind === 'Configuration' && !ctx.ext && staleConfigurationRoleRight(it, ctx.names);
         if (staleConfiguration && onHiddenRight) onHiddenRight(it);
-        var legacyFields = ctx.html82 || ctx.compat > 0 && ctx.compat < 80300;
+        // A platform export sorts them in every mode (13 configurations with field lists, none unsorted).
+        var legacyFields = ctx.platformExport || ctx.html82 || ctx.compat > 0 && ctx.compat < 80300;
         /* a subsystem three and more levels deep has the rights of a nested one */
         if (!RR.names[kind] && /^Subsystem(\.Subsystem){2,}$/.test(kind)) kind = 'Subsystem.Subsystem';
         var names = RR.names[kind] || {}, order = RR.order[kind] || [];
@@ -6762,12 +7115,18 @@ function rightsXml(ctx, t, notes, where, ownRole, onHiddenRight, onUnresolvedRig
             names = Object.assign({}, names, CONFIGURATION_854_ADMIN_RIGHTS);
             order = configuration854RightsOrder(order);
         }
+        // The rights of an external source and its tables (БЛМ; the ids of the source's own ones probed with ibcmd 8.5.4).
+        if (EXTERNAL_SOURCE_RIGHTS[kind] && !RR.names[kind]) { names = EXTERNAL_SOURCE_RIGHTS[kind]; order = Object.values(names); }
         /* an interface of the ordinary application has one right (roles of 8.2: {0, c6de80da…, 1}) */
         if (kind === 'Interface' && !RR.names[kind]) { names = { 'c6de80da-a4f7-4ce9-bbeb-0b00ea564ec1': 'Use' }; order = ['Use']; }
         /* Tabular sections and their attributes share the View and Edit right IDs. */
         if (/\.(?:TabularSection(\.Attribute)?|StandardTabularSection(\.StandardAttribute)?)$/.test(kind) && !RR.names[kind]) {
             var tk = /Attribute$/.test(kind) ? 'Catalog.TabularSection.Attribute' : 'Catalog.TabularSection';
             names = RR.names[tk] || {}; order = RR.order[tk] || [];
+        }
+        /* a field of an external table has the rights of an attribute */
+        if (/^ExternalDataSource\.(?:Table|Cube\.DimensionTable)\.Field$/.test(kind) && !RR.names[kind]) {
+            names = RR.names['Catalog.Attribute'] || {}; order = RR.order['Catalog.Attribute'] || [];
         }
         /* a standard attribute has the rights of an attribute (View, Edit) */
         if (/\.StandardAttribute$/.test(kind) && !RR.names[kind]) {
@@ -6824,7 +7183,9 @@ function rightsXml(ctx, t, notes, where, ownRole, onHiddenRight, onUnresolvedRig
              * one right in every kind it is known in, and a right this kind has */
             if (!rn) { var other = anyRight(RR)[b[k]]; if (other && order.indexOf(other) >= 0) rn = other; }
             if (!rn) {
-                if (!staleConfiguration) notes.push(where + ': неизвестное право ' + b[k] + ' у ' + kind);
+                if (!staleConfiguration && !(ctx.platformExport && /\.StandardAttribute$/.test(kind) && STALE_ATTRIBUTE_RIGHTS[b[k]]) &&
+                    // A right of other kinds that this one does not have is left out (УПП: the insertion of a calculation register).
+                    !(ctx.platformExport && order.length && anyRight(RR)[b[k]])) notes.push(where + ': неизвестное право ' + b[k] + ' у ' + kind);
                 continue;
             }
             rights.push({ name: rn, value: v === '1', id: b[k] });
@@ -6835,26 +7196,38 @@ function rightsXml(ctx, t, notes, where, ownRole, onHiddenRight, onUnresolvedRig
             /* the right's name as the rights' own: a uuid the kind's learned names miss goes by every kind's */
             var cn = Array.isArray(rr) ? names[rr[0]] || (function (o2) { return o2 && order.indexOf(o2) >= 0 ? o2 : null; })(anyRight(RR)[rr[0]]) : null;
             /* {n, {1, "condition", 0 | 1, {fields}}×n}: the empty general one is written alone only */
+            if (!cn && ctx.platformExport && Array.isArray(rr) && Array.isArray(rr[1]) && rr[1][0] !== '0' && !anyRight(RR)[rr[0]]) notes.push(where + ': ограничение неизвестного права ' + rr[0] + ' у ' + full);
             if (cn && Array.isArray(rr[1])) {
                 var cl = [];
                 for (var q3 = 1; q3 <= +rr[1][0]; q3++) {
                     var c1 = rr[1][q3];
-                    if (!Array.isArray(c1) || !isStr(c1[1])) continue;
-                    var fl = [];
+                    if (!Array.isArray(c1) || !isStr(c1[1])) { if (ctx.platformExport) notes.push(where + ': ограничение ' + cn + ' у ' + full + ' не распознано'); continue; }
+                    var fl = [], unnamed = function (field) { if (ctx.platformExport) notes.push(where + ': поле ограничения ' + cn + ' у ' + full + ' не найдено ' + JSON.stringify(field)); };
                     /* a field: {{0}, {0, id} | {code}}, a standard one by its code */
                     c1.slice(3).forEach(function (f0) {
                         var cell = Array.isArray(f0) && f0[f0.length - 1];
                         if (!Array.isArray(cell)) return;
+                        /* {{0, section}, {0}} a tabular section, {{0, section}, {0, attribute} | {-10}} its attribute or line number */
+                        var section = f0.length === 2 && Array.isArray(f0[0]) && f0[0].length === 2 && ctx.names[f0[0][1]];
+                        if (section && /\.TabularSection\.[^.]+$/.test(section)) {
+                            var column = cell.length > 1 ? (ctx.names[cell[1]] || '').split('.').pop() : cell[0] === '0' ? '' :
+                                ((((rules().bag || {}).codes || {})[kind + '/TabularSection'] || {})['{' + cell[0] + '}'] || (cell[0] === LINE_NUMBER_RIGHT_CODES[kind] ? 'LineNumber' : null));
+                            if (column !== null && (column || cell[0] === '0' && cell.length === 1)) fl.push(section.split('.').pop() + (column ? '.' + column : ''));
+                            else unnamed(f0);
+                            return;
+                        }
                         var fn = cell.length > 1 ? ctx.names[cell[1]] : null;
                         if (fn) fl.push(fn.split('.').pop());
+                        else if (cell.length > 1) unnamed(f0);
                         else if (cell.length === 1) {
                             var sf = (((rules().bag || {}).codes || {})[kind] || {})['{' + cell[0] + '}'] || STD_ROW_ATTRIBUTES[cell[0]];
                             // Legacy RLS stores DataVersion even when the container was written by 8.3.
                             if (!sf && (ctx.html82 || legacyFields && DATA_VERSION_CODE[kind] === cell[0])) sf = 'DataVersion';
                             if (sf) fl.push(sf);
+                            else unnamed(f0);
                         }
                     });
-                    if (legacyFields) fl.sort();
+                    if (legacyFields) fl = Array.from(new Set(fl)).sort();
                     cl.push({ fields: fl, text: c1[1].s });
                 }
                 if (cl.length > 1) cl = cl.filter(function (c2) { return c2.text || c2.fields.length; });
@@ -7185,6 +7558,8 @@ function predefXml(ctx, kind, t, notes, where, belong, options) {
         }
         if (v[0].s === 'B') return ['<' + tag + '>' + (v[1] === '1' ? 'true' : 'false') + '</' + tag + '>'];
         /* a number's code is typed (its column holds a string or a number) */
+        // A catalog whose codes became strings keeps numbers in the value table (Альфа: Качество).
+        if (v[0].s === 'N' && tag === 'Code' && options?.codeLength) return value(tag, [{ s: 'S' }, { s: String(v[1]) }]);
         if (v[0].s === 'N') return [tag === 'Code' ? '<Code xsi:type="xs:decimal">' + v[1] + '</Code>' : '<' + tag + '>' + v[1] + '</' + tag + '>'];
         bad++; return [];
     }
@@ -7381,12 +7756,19 @@ function templateFiles(ctx, m, mbase, load, files, notes) {
         // is exported from a base with an empty main configuration, which has the current mode.
         var compatibility = ctx.ext ? (ctx.parentCompatibilityMode !== undefined ? ctx.parentCompatibilityMode : null) : ctx.compat;
         var outs = P.templateContent({ name: m.rec.name, type: tt }, b, notes, { format: ctx.fmt, v85: ctx.fmt === '85', version: extVersion(ctx), names: ctx.names, parentNames: ctx.ext ? ctx.parentNames : undefined, types: templateTypes(ctx), anyIB: ctx.anyIB, html82: ctx.html82, compatibility: compatibility, scriptVariant: ctx.scriptVariant, onSpreadsheetRows: captureRows, onSpreadsheetObjects: captureObjects, onSpreadsheetGroupLevels: captureGroupLevels, nativeSpreadsheetCharts: !ctx.ext && ctx.profile === '854',
+            strict: ctx.platformExport, where: mbase + '/Ext/Template.xml',
             materializeSpreadsheetCharts: ctx.materializeSpreadsheetCharts,
             platformLanguage: ctx.platformLanguage,
             onSpreadsheetChartIds: captureChartIds, onSpreadsheetViewFlags: captureViewFlags, onDcsPictureCollisions: capturePictureCollisions,
             /* a schema keeps the reference type of an object removed since; the export of a configuration drops it (АТ: СтруктураЗатратНаКапитализацию) */
             refExists: ctx.ext ? undefined : function (kind, name) { return topObjectExists(ctx, kind + '.' + name); } });
         [].concat(outs || []).forEach(function (o) { files[mbase + '/Ext/' + o.file] = o.data; });
+        if (ctx.platformExport && /^DataComposition/.test(tt) && outs) {
+            var written = [].concat(outs)[0].data, stored = P.utf8(b).replace(/<(?:[\w.-]+:)?Type\b[^<>]*>[\w.-]+:(Catalog|Document|Enum|ChartOfCharacteristicTypes|ChartOfAccounts|ChartOfCalculationTypes|ExchangePlan|BusinessProcess|Task)Ref\.([^<.]+)<\/(?:[\w.-]+:)?Type>/g,
+                function (t, kind, name) { return topObjectExists(ctx, kind + '.' + name) ? t : ''; }); // the reference type of a removed object is dropped as the platform drops it
+            if (COVERAGE.observer) COVERAGE.observer.schema(tt, stored, written, mbase + '/Ext/Template.xml');
+            else { var lost = COVERAGE.schemaNote(tt, stored, written); if (lost) notes.push(mbase + ': ' + lost); }
+        }
         if (tt === 'HTMLDocument') htmlLinks(ctx, files, mbase + '/Ext/Template/');
         if (tt === 'DataCompositionSchema' || tt === 'DataCompositionAppearanceTemplate' || tt === 'SpreadsheetDocument' || tt === 'HTMLDocument' ||
             BINARY_TEMPLATE_TYPES.includes(tt)) {
@@ -7427,6 +7809,9 @@ function configurationXml(ctx, st, rec, notes, files) {
     ((Rk && Rk.children) || Object.keys(byTag)).forEach(function (tag) { (byTag[tag] || []).forEach(function (n) { children.push('<' + tag + '>' + esc(n) + '</' + tag + '>'); }); });
     var el = elementLines(ctx, 'Configuration', rec, null, notes, 'Configuration', children);
     files['Configuration.xml'] = documentOf(['<MetaDataObject ' + NS[ctx.profile || ctx.fmt] + '>'].concat(indent(el, 1), ['</MetaDataObject>']));
+    /* A .cf saved from an extension: its root lacks most properties of a configuration, the platform fills them in when it
+     * loads the file and reads the rest by them. */
+    if (ctx.platformExport && !files['Configuration.xml'].includes('<CompatibilityMode>')) notes.push('Configuration.xml: в CF записано расширение, недостающие свойства конфигурации заполняет платформа');
 }
 
 var WSDL_NS = 'http://schemas.xmlsoap.org/wsdl/', XSD_NS = 'http://www.w3.org/2001/XMLSchema';
@@ -7671,16 +8056,30 @@ function styleXml(ctx, t, notes, base) {
             platform[name] = line; continue;
         }
         name = ctx.names[e[0][1]];
+        // An item the configuration no longer has is not in the platform's export.
+        if (!name && ctx.platformExport) continue;
         if (!name) { bad++; continue; }
         mine.push({ name: name, line: line, index: ctx.styleItemOrder.get(e[0][1]) ?? Number.MAX_SAFE_INTEGER });
     }
     mine.sort(function (a, b) { return a.index - b.index; });
+    /* The platform of 8.5 gives an older style its brand colours from the important and the accent one
+     * (the performance monitoring configuration: ibcmd 8.5.1 and 8.5.4, not 8.3.27). */
+    var brands = [];
+    if (ctx.platformExport && ctx.fmt === '85' && t[0] === '1') [['FirstBrand', 'ImportantColor'], ['SecondBrand', 'AccentColor']].forEach(function (brand) {
+        if (platform[brand[0]] || !platform[brand[1]]) return;
+        brands.push({ name: brand[0], line: platform[brand[1]] });
+    });
+    // The newer colours have their own order too, whatever the stream's (БЛМ).
+    var late = ['ActivityColor', 'AccentColor', 'NavigationColor', 'AuxiliaryNavigationColor', 'ImportantColor'];
+    if (ctx.platformExport) unseen.sort(function (a, b) { return late.indexOf(a) < 0 || late.indexOf(b) < 0 ? 0 : late.indexOf(a) - late.indexOf(b); });
     /* the 8.5 export declares the palette namespace too */
     var out = ['<Style xmlns="http://v8.1c.ru/8.3/xcf/extrnprops"' + (ctx.fmt === '85' ? ' xmlns:pal="http://v8.1c.ru/8.1/data/ui/colors/palette"' : '') + ' xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="' + extVersion(ctx) + '">'];
     function item(n, l) { out.push('\t<Item name="' + esc(n) + '">', '\t\t' + l, '\t</Item>'); }
     order.concat(unseen).forEach(function (n) { if (platform[n]) item(n, platform[n]); });
-    mine.forEach(function (m) { item(m.name, m.line); });
-    out.push('</Style>');
+    mine.concat(brands).forEach(function (m) { item(m.name, m.line); });
+    // The platform closes the element of a style without items at once.
+    if (out.length === 1) out[0] = out[0].replace(/>$/, '/>');
+    else out.push('</Style>');
     if (bad) notes.push(base + ': в стиле не опознано элементов: ' + bad);
     return documentOf(out);
 }
@@ -7702,7 +8101,7 @@ function homePageXml(ctx, t, notes) {
     var i = 2, cols = [];
     function column() { var n = +t[i++], list = t.slice(i, i + n); i += n; return list; }
     cols.push(column()); cols.push(column());
-    if (!cols[0].length && !cols[1].length) return null;
+    // a page without forms keeps its template (PayDesk); the stream is absent when nothing was set
     var code = t[1], tpl = HOME_TEMPLATES[code];
     if (!tpl) { notes.push('Начальная страница: неизвестный вид рабочей области ' + code); tpl = '?' + code; }
     var out = ['<HomePageWorkArea ' + EXT_NS + ' version="' + extVersion(ctx) + '">', '\t<WorkingAreaTemplate>' + tpl + '</WorkingAreaTemplate>'];
@@ -7780,8 +8179,9 @@ function interfaceXml(t, notes) {
     for (; t[0] === '1' && i + 1 < t.length && ok; i += 2) {
         var def = t[i + 1];
         if (!Array.isArray(def) || !UUID.test(def[0])) { ok = false; break; }
-        if (t[i] === '2' && def[1] === '2' && def[2] === '4') {
-            out.push('\t<panelDef id="' + def[0] + '">', '\t\t<spr>PictureOnLeftAndText</spr>', '\t</panelDef>');
+        var spr = t[i] === '2' && def.length === 3 && def[1] === '2' && { 2: 'Text', 4: 'PictureOnLeftAndText' }[def[2]];
+        if (spr) {
+            out.push('\t<panelDef id="' + def[0] + '">', '\t\t<spr>' + spr + '</spr>', '\t</panelDef>');
         } else if (t[i] === '2' && def.length === 2 && def[1] === '0' ||
             t[i] === '1' && def[1] === '1' && isStr(def[2]) && def[2].s === '') {
             // Only the default record of the built-in panel is omitted.
@@ -7927,7 +8327,7 @@ function anyInfobaseReference(extension, compatibility, fileUsesAnyIB) {
     return compatibility >= 80324 || (!extension && fileUsesAnyIB && compatibility > 80308);
 }
 
-var api = { unpackConfiguration: unpackConfiguration, sourceOf: sourceOf, _: { fixFormatRules: fixFormatRules, ACCOUNT_TYPE_ID: ACCOUNT_TYPE_ID, ACCOUNT_TYPE: ACCOUNT_TYPE, EXTENDED_TYPE_PROPERTY: EXTENDED_TYPE_PROPERTY, TYPE_DESCRIPTION: TYPE_DESCRIPTION, constantValueKeyId: constantValueKeyId, constantRules: constantRules, documentJournalRules: documentJournalRules, configurationRules: configurationRules, languageRules: languageRules, reportRules: reportRules, formDescriptorBody: formDescriptorBody, parentConfiguration: parentConfiguration, headPath: headPath, recordOf: recordOf, indent: indent, CONV: CONV, property: property, NUMERATOR_FIELDS: NUMERATOR_FIELDS, HELP_STD_PICTURES: HELP_STD_PICTURES, CLIENT_INTERFACE: CLIENT_INTERFACE, STANDARD_TABULAR: STD_TABULAR, mobileFunctions: MOBILE_FUNCTIONS, mobilePermissions: MOBILE_PERMISSIONS, messagePermissionCodes: MESSAGE_PERMISSION_CODES, scheduleXml: scheduleXml, predefXml: predefXml, emptyPredefined: emptyPredefined, indexPredefined: indexPredefined, rightsXml: rightsXml, accountingDimensionSlot: accountingDimensionSlot, templateTypes: templateTypes } };
+var api = { unpackConfiguration: unpackConfiguration, sourceOf: sourceOf, _: { createOnInputOfShortBody: createOnInputOfShortBody, fixFormatRules: fixFormatRules, ACCOUNT_TYPE_ID: ACCOUNT_TYPE_ID, ACCOUNT_TYPE: ACCOUNT_TYPE, EXTENDED_TYPE_PROPERTY: EXTENDED_TYPE_PROPERTY, TYPE_DESCRIPTION: TYPE_DESCRIPTION, constantValueKeyId: constantValueKeyId, constantRules: constantRules, documentJournalRules: documentJournalRules, configurationRules: configurationRules, languageRules: languageRules, reportRules: reportRules, formDescriptorBody: formDescriptorBody, parentConfiguration: parentConfiguration, headPath: headPath, recordOf: recordOf, indent: indent, CONV: CONV, property: property, NUMERATOR_FIELDS: NUMERATOR_FIELDS, HELP_STD_PICTURES: HELP_STD_PICTURES, CLIENT_INTERFACE: CLIENT_INTERFACE, STANDARD_TABULAR: STD_TABULAR, mobileFunctions: MOBILE_FUNCTIONS, mobilePermissions: MOBILE_PERMISSIONS, messagePermissionCodes: MESSAGE_PERMISSION_CODES, scheduleXml: scheduleXml, predefXml: predefXml, emptyPredefined: emptyPredefined, indexPredefined: indexPredefined, rightsXml: rightsXml, accountingDimensionSlot: accountingDimensionSlot, templateTypes: templateTypes } };
 root.V8CfExport = api;
 api._.anyInfobaseReference = anyInfobaseReference;
 api._.decodeSchedule = decodeSchedule;
@@ -7967,6 +8367,7 @@ api._.xmlCompatibilityMode = xmlCompatibilityMode;
 api._.configurationRoleDefaultRight = configurationRoleDefaultRight;
 api._.STD_TS = STD_TS;
 api._.DATA_VERSION_CODE = DATA_VERSION_CODE;
+api._.LINE_NUMBER_RIGHT_CODES = LINE_NUMBER_RIGHT_CODES;
 api._.extensionMissingActionsRecord = extensionMissingActionsRecord;
 api._.defaultExtensionMissingActionsRecord = defaultExtensionMissingActionsRecord;
 api._.extensionObjectActionIndex = extensionObjectActionIndex;

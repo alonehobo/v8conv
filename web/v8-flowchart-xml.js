@@ -27,7 +27,7 @@ var READABLE = ' xmlns="http://v8.1c.ru/8.3/xcf/readable"';
 var LINE_STYLE = { 0: 'None', 1: 'Solid', 2: 'Dashed', 3: 'Dotted' };
 var ARROW = { 0: 'None', 1: 'Filled', 2: 'Blank' };
 var GRID = { 0: 'None', 3: 'Lines' };
-var FIT = { 0: 'Auto' };
+var FIT = { 0: 'Auto', 1: 'PageWidth' };
 var PAGE_ORIENTATION = { 1: 'Portrait', 2: 'Landscape' };
 /* VerticalBrackets 9: UNF85, the hint manager's retail scheme (6 decorations) */
 var SHAPE = { 0: 'None', 1: 'File', 2: 'Folder', 9: 'VerticalBrackets', 10: 'Document', 11: 'Block', 12: 'HorizontalBrackets', 13: 'Ellipse' };
@@ -84,13 +84,17 @@ Out.prototype.leaf = function (tag, v) {
     this.line(v === '' || v == null ? '<' + tag + '/>' : '<' + tag + '>' + esc(v) + '</' + name + '>');
 };
 
+function emptyReference(value) {
+    var cell = value && value[0] && value[0].s === '#' && value[2];
+    return Array.isArray(cell) && cell.length === 3 && /^[0-9a-f-]{36}$/.test(String(cell[1])) && String(cell[2]) === '00000000-0000-0000-0000-000000000000';
+}
 function addressing(o, list, ctx) {
     /* The stream keeps attributes by UUID. The XML follows the task's declaration order. */
     var rows = [], have = new Set(), order = ctx.addressingOrder;
     for (var i = 1; i < list.length; i++) {
         var id = String(list[i][0]), nm = ctx.names(id), v0 = list[i][1] && list[i][1][0];
-        /* A route can retain an empty value for a task attribute that was removed. */
-        if (nm == null && v0 && v0.s === 'U') continue;
+        /* A route can retain an empty value or an empty reference for a task attribute that was removed. */
+        if (nm == null && v0 && (v0.s === 'U' || emptyReference(list[i][1]))) continue;
         if (nm == null) throw new Error('Flowchart: no name for ' + id);
         rows.push({ nm: nm, val: list[i][1] });
         have.add(nm);

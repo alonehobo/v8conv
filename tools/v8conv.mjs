@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { rmTreeSync } from './edt-xml/rmtree.mjs';
 
-export const VERSION = '1.0.6';
+export const VERSION = '1.0.7';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TOOLS = { pack: path.join(here, 'v8-pack.mjs'), edt: path.join(here, 'edt-xml', 'cli.mjs') };
 

@@ -1190,6 +1190,9 @@ function dcsNormalize(s, opts) {
     body = body.split(NL).filter(function (line) {
         return !/^\t*<(appearance|inputParameters|dcsset:outputParameters|dcsat:appearance|dcsset:dataParameters|dcsset:order)\/>$/.test(line);
     }).join(NL);
+    /* a table's own selection and appearance left empty after its rows */
+    body = body.replace(/^((\t*)<\/dcsset:(?:row|column)>\r?\n)((?:\2<dcsset:(?:selection|conditionalAppearance)\/>\r?\n)+)/gm, '$1');
+    if (/&(?:quot|apos);/.test(body) || /^[^<]*[^<>/"?\]-]>/m.test(body)) body = plainText(body);
     body = body.replace(/<calculatedField>[\s\S]*?<\/calculatedField>/g, function (field) {
         return field.replace(/<appearance>([\s\S]*?)<\/appearance>/g, function (all, items) {
             var format = /^([ \t]*<dcscor:item xsi:type="dcsset:SettingsParameterValue">\r?\n)[ \t]*<dcscor:use>(true|false)<\/dcscor:use>\r?\n([ \t]*<dcscor:parameter>(?:Format|Формат)<\/dcscor:parameter>\r?\n[ \t]*<dcscor:value xsi:type="xs:string")(\/>|>[^<]*<\/dcscor:value>)(\r?\n[ \t]*<\/dcscor:item>\r?\n)/gm;
@@ -1327,6 +1330,12 @@ function dcsNormalize(s, opts) {
     });
     return head + defaultSettingsVariant(body, v85, opts?.scriptVariant, NL);
 }
+/* the text of elements: quotes as they are, a greater sign always escaped, whatever way the schema was stored */
+function plainText(xml) {
+    return xml.replace(/<!--[^]*?-->|<!\[CDATA\[[^]*?\]\]>|<(?:"[^"]*"|'[^']*'|[^<>"'])*>|[^<]+/g, function (part) {
+        return part.charAt(0) === '<' ? part : part.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/>/g, '&gt;');
+    });
+}
 var DCS_PARAMETERS_RU = {
     /* БП 2.0: details of a cell, the chart of a schema and the totals' placement (58 names of 12 schemas) */
     Details: 'Расшифровка', ColorInChart: 'ЦветВДиаграмме', ChartType: 'ТипДиаграммы', 'ChartType.ShowDataTable': 'ОтображатьТаблицуДанных',
@@ -1338,7 +1347,7 @@ var DCS_PARAMETERS_RU = {
     MinimumWidth: 'МинимальнаяШирина', MaximumWidth: 'МаксимальнаяШирина', MinimumHeight: 'МинимальнаяВысота', MaximumHeight: 'МаксимальнаяВысота',
     HorizontalStretch: 'РастягиватьПоГоризонтали', HorizontalMerge: 'ОбъединятьПоГоризонтали', VerticalMerge: 'ОбъединятьПоВертикали', Text: 'Текст',
     Title: 'Заголовок', TitleOutput: 'ВыводитьЗаголовок', DataParametersOutput: 'ВыводитьПараметрыДанных', FilterOutput: 'ВыводитьОтбор',
-    ChoiceParameterLinks: 'СвязиПараметровВыбора',
+    ChoiceParameterLinks: 'СвязиПараметровВыбора', QuickChoice: 'БыстрыйВыбор', ChoiceFoldersAndItems: 'ВыборГруппИЭлементов',
     AppearanceTemplate: 'МакетОформления', GroupFieldsPlacement: 'РасположениеПолейГруппировки', AttributePlacement: 'РасположениеРеквизитов',
     ResourcePlacement: 'РасположениеРесурсов', HorizontalOverallPlacement: 'ГоризонтальноеРасположениеОбщихИтогов',
     VerticalOverallPlacement: 'ВертикальноеРасположениеОбщихИтогов', GroupPlacement: 'РасположениеГруппировки', FieldsTitleType: 'ТипЗаголовкаПолей'
@@ -1575,7 +1584,13 @@ function templateContent(t, bytes, notes, opts) {
             /* the version of the platform asked for, as every other file of the export (8.5 refuses a 2.20 schema beside 2.21) */
             var gf = opts && (opts.format || (opts.version === '2.22' ? '854' :
                 opts.v85 || opts.version === '2.21' ? '85' : opts.version ? '83' : undefined));
-            var pics = [], xml = FC.flowchartXml(parse(utf8(bytes)), { format: gf, version: opts && opts.version, names: function (id) { return gn[id]; }, pictures: pics });
+            var map = parse(utf8(bytes)), pics = [];
+            var xml = FC.flowchartXml(map, { format: gf, version: opts && opts.version, names: function (id) { return gn[id]; }, pictures: pics });
+            if (opts && opts.strict) {
+                var CC = root.V8CellCoverage || (typeof require === 'function' ? require('./v8-cell-coverage.js') : null);
+                if (CC.observer) CC.observer.map(map, opts.where, function (copy) { return FC.flowchartXml(copy, { format: gf, version: opts.version, names: function (id) { return gn[id]; }, pictures: [] }); });
+                else { var unusual = CC.mapNote(map); if (unusual) notes.push('Макет ' + t.name + ': ' + unusual); }
+            }
             return [{ file: 'Template.xml', data: xml }].concat(pics.map(function (p) { return { file: 'Template/' + p.file, data: p.data }; }));
         }
         catch (e) { notes.push('Макет ' + t.name + ': ' + e.message); return null; }
@@ -1591,6 +1606,7 @@ function templateContent(t, bytes, notes, opts) {
                     : opts && (opts.v85 || opts.version === '2.21' || opts.version === '2.22');
                 var sx = TX.spreadsheetXml(bytes, { format: v85 ? '85' : '83', names: (opts && opts.names) || {}, parentNames: opts && opts.parentNames,
                     version: opts && opts.version, types: (opts && opts.types) || {}, compatibility: opts && opts.compatibility,
+                    strict: opts && opts.strict, where: opts && opts.where,
                     onSpreadsheetRows: opts && opts.onSpreadsheetRows, onSpreadsheetObjects: opts && opts.onSpreadsheetObjects,
                     onSpreadsheetGroupLevels: opts && opts.onSpreadsheetGroupLevels,
                     onSpreadsheetViewFlags: opts && opts.onSpreadsheetViewFlags,
@@ -1670,8 +1686,11 @@ function rewriteHtmlReferences(page, link, picture) {
 }
 
 function metadataHelpReference(value, names, parentNames) {
-    var match = /^\.\.\/id([0-9a-f-]{36})\/([0-9a-f-]{36})(#.*)?(?:&quot;)?$/.exec(value);
+    /* old pages keep the ids in capitals */
+    var match = /^\.\.\/id([0-9a-f-]{36})\/([0-9a-f-]{36})(#.*)?(?:&quot;)?$/i.exec(value);
     if (!match) return value;
+    match[1] = match[1].toLowerCase();
+    match[2] = match[2].toLowerCase();
     var owner = !parentNames?.[match[1]] && names[match[1]];
     var member = !parentNames?.[match[2]] && names[match[2]];
     if (!owner) return value;

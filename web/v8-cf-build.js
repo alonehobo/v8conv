@@ -492,7 +492,14 @@ var INV = {
         return out;
     },
     ref: function (el, ctx) { var v = el.text.trim(); return !v ? NIL : UUID.test(v) ? v : ctx.ids[v]; },
-    compat: function (el) { var m = /^Version(\d+)_(\d+)_(\d+)$/.exec(el.text.trim()); return m ? String(+m[1] * 10000 + +m[2] * 100 + +m[3]) : undefined; },
+    compat: function (el, ctx) {
+        var mode = el.text.trim(), m = /^Version(\d+)_(\d+)_(\d+)$/.exec(mode);
+        /* the modes of 8.2 keep their own codes; under 80213 ibcmd names the standard attributes of a role by the later mode */
+        if (el.tag === 'CompatibilityMode' && ctx.fmt === '83' && !ctx.ext) {
+            if (mode === 'Version8_2_13') return '2';
+            if (mode === 'Version8_2_16') return '0';
+        }
+        return m ? String(+m[1] * 10000 + +m[2] * 100 + +m[3]) : undefined; },
     event: function (el) {
         var name = text(el);
         if (Object.hasOwn(SUBSCRIPTION_EVENTS, name)) return S(name + '_' + SUBSCRIPTION_EVENTS[name]);
@@ -844,7 +851,8 @@ function completeStandardAttributes(kind, el, props, ctx, sectionSet) {
         else if (registerType !== 'Balance') return false;
     }
     /* the exchange date of a node came with the mode of 8.3.22 */
-    if (kind === 'ExchangePlan' && ctx.configCompatibility > 0 && ctx.configCompatibility < 80322) set = set.slice(1);
+    if (kind === 'ExchangePlan' && ctx.configCompatibility > 0 && ctx.configCompatibility < 80322 &&
+        !given.some(function (item) { return item.attrs.name === 'ExchangeDate'; })) set = set.slice(1);
     var rows = set.map(function (entry) { return typeof entry === 'string' ? [entry, null] : entry; });
     var names = rows.map(function (row) { return row[0]; });
     /* an additional dimension beyond the chart's count has no platform evidence: the list stays as written, as before */
@@ -4542,7 +4550,9 @@ function standardAttributeRight(ctx, full, kindOf, mask) {
     }
     var m = /^(.*)\.StandardAttribute\.([^.]+)$/.exec(full);
     if (!m || !ctx.ids[m[1]]) return null;
-    var kind = kindOf(m[1]), code = standardAttributeCode(kind, m[2]);
+    var kind = kindOf(m[1]);
+    /* the mode of 8.2.13 names the registration period as the period */
+    var code = standardAttributeCode(kind, m[2]) || kind === 'CalculationRegister' && m[2] === 'Period' && standardAttributeCode(kind, 'RegistrationPeriod');
     if (code) return ['1', ctx.ids[m[1]], '1', [code, attributeTag], mask];
     if (kind !== 'AccountingRegister') return null;
     var slot = E._.accountingDimensionSlot(m[2]);
@@ -4559,6 +4569,14 @@ var DERIVED_RIGHT_BASE = { InteractiveDeletePredefinedData: 'InteractiveDelete',
 var INTERFACE_RIGHTS = { 'c6de80da-a4f7-4ce9-bbeb-0b00ea564ec1': 'Use' };
 function rightCondition(ctx, node, full, kind, notes, where) {
     var fields = [];
+    function sectionColumn(name) {
+        var dot = name.indexOf('.'), section = dot > 0 && full + '.TabularSection.' + name.slice(0, dot), id = section && ctx.ids[section];
+        if (!id) return null;
+        var attribute = ctx.ids[section + '.Attribute.' + name.slice(dot + 1)];
+        if (attribute) return [id, ['0', attribute]];
+        var number = name.slice(dot + 1) === 'LineNumber' && (standardAttributeCode(kind + '.TabularSection', 'LineNumber') || E._.LINE_NUMBER_RIGHT_CODES[kind]);
+        return number ? [id, [number]] : null;
+    }
     kids(node, 'field').forEach(function (el) {
         var name = text(el), id = null;
         ['Attribute', 'Dimension', 'Resource', 'AddressingAttribute', 'AccountingFlag', 'ExtDimensionAccountingFlag', 'TabularSection'].some(function (part) {
@@ -4566,7 +4584,10 @@ function rightCondition(ctx, node, full, kind, notes, where) {
             return id;
         });
         var code = id ? null : standardAttributeCode(kind, name) || name === 'DataVersion' && E._.DATA_VERSION_CODE[kind] || null;
+        /* Section.Attribute and Section.LineNumber: the section stands before its member */
+        var column = !id && !code && sectionColumn(name);
         if (id || code) fields.push([['0'], id ? ['0', id] : [code]]);
+        else if (column) fields.push([['0', column[0]], column[1]]);
         else notes.push(where + ': поле ограничения ' + full + '.' + name);
     });
     var condition = kid(node, 'condition');
@@ -4617,6 +4638,10 @@ function rightsStream(ctx, xml, notes, where, adoptedRole) {
             var given = {}, kindNames = RR.names[kind] || {};
             rights.forEach(function (r) { given[text(r, 'name')] = 1; });
             if (Object.keys(kindNames).some(function (u) { var base = DERIVED_RIGHT_BASE[kindNames[u]]; return base && given[base] && !given[kindNames[u]]; })) mask = '0';
+            /* up to 8.3.8 a record that denies reading and updating denies the history too: mask 3 would show those denials */
+            if (!ctx.ext && ctx.configCompatibility > 0 && ctx.configCompatibility <= 80308 && ['Read', 'Update'].every(function (name) {
+                return rights.some(function (r) { return text(r, 'name') === name && text(r, 'value') === 'false'; });
+            }) && Object.keys(kindNames).some(function (u) { return /^(?:Read|Update)DataHistory/.test(kindNames[u]) && !given[kindNames[u]]; })) mask = '0';
         }
         if (adoptedConfigurationRights || ownedConfigurationRights) mask = '3';
         if (/\.Standard(Attribute|TabularSection)\./.test(full)) {
@@ -4757,7 +4782,7 @@ function writeClientInterface(ctx, stream, notes) {
             var id = el.attrs.id;
             if (el.tag !== 'panelDef' || !UUID.test(id) || seen.has(id)) { unsupported(); return; }
             seen.add(id);
-            if (el.kids.length === 1 && text(el, 'spr') === 'PictureOnLeftAndText') defs.push('2', [id, '2', '4']);
+            if (el.kids.length === 1 && /^(?:Text|PictureOnLeftAndText)$/.test(text(el, 'spr'))) defs.push('2', [id, '2', text(el, 'spr') === 'Text' ? '2' : '4']);
             else if (!el.kids.length && id === shape.specialPanel) defs.push('1', [id, '1', S('')]);
             else if (!el.kids.length) defs.push('2', [id, '0']);
             else { unsupported(); return; }
@@ -5576,6 +5601,8 @@ function buildConfiguration(files, opts) {
     if (ib && +ctx.version < 80324) ctx.version = '80324';
     /* an export without a compatibility mode (of a file 8.2 wrote) that names any reference AnyRef: a version before 8.3.24 keeps that name */
     else if (!cm && !ib && Object.keys(files).some(function (k) { return /\.xml$/.test(k) && typeof files[k] === 'string' && files[k].indexOf('cfg:AnyRef<') >= 0; })) ctx.version = '80323';
+    /* the reading back of a value goes by the mode, as the export does: up to 8.3.6 an absolute font has no scale */
+    if (!ext) ctx.exportCtx.compat = ctx.configCompatibility;
     ctx.exportCtx.anyIB = E._.anyInfobaseReference(ext, ctx.declaredCompatibility, +ctx.version >= 80324);
     /* the platform's types the unpack names (ValueStorage, UUID…) */
     var pt = RR.platformTypes || {};

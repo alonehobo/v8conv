@@ -17,8 +17,11 @@ var NAMES = root.V8FormNames || (typeof require === 'function' ? require('./v8-f
 var VERSIONS = root.V8FormVersions || (typeof require === 'function' ? require('./v8-form-versions.js') : {});
 /* Corrections of the learned maps where the corpus could not tell cells apart (every value the default):
  * table 73 keeps the server-unavailable behaviour in its own cell 92, not in the trailing 116 (ibcmd 8.5.4 XDTO oracle:
- * MakeDisable 1, DontChangeBehavior 2). The builder reads the same maps in reverse. */
+ * MakeDisable 1, DontChangeBehavior 2); button 29 ends with its display importance and has no such behaviour (УИ, ibcmd 8.5.4).
+ * The builder reads the same maps in reverse. */
 (function () {
+    var button = VERSIONS['a9f3b1ac 29'];
+    if (button && button.map[50] === 47) { button.map = button.map.slice(); button.map[50] = -1; }
     var t = VERSIONS['143c00f7 73'];
     if (t && t.map[92] === 116) { t.map = t.map.slice(); t.map[92] = 92; }
 })();
@@ -256,16 +259,10 @@ function upgrade(key, c) {
     var out = map(c, v.map, true);
     out[0] = v.to;
     if (key === '3d3cb80c' && c[0] === '10' && c.length === 32 && v.to === '12') {
-        // The old decoration already has these two flags at their current
-        // positions. Its record predates the server-unavailable behavior.
-        out[9] = c[9];
-        out[23] = c[23];
-        out[33] = undefined;
-        var picture = c[18];
-        if (c[5] === '1' && Array.isArray(picture) && picture[0] === '2' && picture.length === 11 && Array.isArray(out[18])) {
-            out[18][8] = picture[8];
-            out[18][9] = picture[9];
-        }
+        // The old decoration keeps every cell at its current position and only lacks the last ones
+        // (УК: the text of an unselected picture was lost with the cells the learned map left out).
+        out = c.slice();
+        out[0] = v.to;
     }
     /* a usual group's block 28: cell 24 is the behaviour itself where it is 1 or 2 (in 29 it equals cell 28 in 191 of 191 groups);
      * a pop-up group keeps the collapsible flag of cell 10 too (ОбменИМ: ГиперссылкаПерейтиДрагоценныеМатериалы, PopUp) */
@@ -604,7 +601,15 @@ function listQueryMissingObject(ctx, owner) {
     if (!q) return false;
     var m = /(?:^|[^A-Za-z0-9_Ѐ-ӿ])(?:ИЗ|FROM)\s+([A-Za-zЀ-ӿ]+)\.([A-Za-z0-9_Ѐ-ӿ]+)/i.exec(firstUnionPart(lastBatchQuery(q)));
     var kind = m && QUERY_KINDS[m[1].toLowerCase()];
-    return !!kind && !ctx.opts.objectExists(kind + '.' + m[2]);
+    if (kind && !ctx.opts.objectExists(kind + '.' + m[2])) return true;
+    /* So does an absent object named anywhere else in it: a joined table, ЗНАЧЕНИЕ(), ССЫЛКА, ТИП() (ТОИР: a configuration
+     * without enumerations, ibcmd 8.5.4). By text: queryHasMissingDependency does not parse the braces of the data composition. */
+    var re = /(?:^|[^A-Za-z0-9_Ѐ-ӿ])(?:СОЕДИНЕНИЕ\s|JOIN\s|ССЫЛКА\s|REFS\s|ЗНАЧЕНИЕ\s*\(|VALUE\s*\(|ТИП\s*\(|TYPE\s*\()\s*([A-Za-zЀ-ӿ]+)\.([A-Za-z0-9_Ѐ-ӿ]+)/gi;
+    for (q = lastBatchQuery(q).replace(/"(?:""|[^"])*"|\/\/[^\r\n]*/g, ' '); (m = re.exec(q));) {
+        kind = QUERY_KINDS[m[1].toLowerCase()];
+        if (kind && !ctx.opts.objectExists(kind + '.' + m[2])) return true;
+    }
+    return false;
 }
 /* the fields of a union are named by its first part: the query up to the first ОБЪЕДИНИТЬ outside brackets */
 function firstUnionPart(q) {
@@ -1444,9 +1449,39 @@ function projectedUnderBothNames(owner, localized) {
     // A column of the only source can stand without the name of its table.
     return new RegExp('(?:^|,|[^\\p{L}\\p{N}_.])' + localized + '\\s*(?:,|$|\\s(?:ИЗ|FROM)\\s)', 'iu').test(cache.projection);
 }
+/* The mode of 8.2: a list names the standard fields of its main table in English only and the columns of a query by the name they have there
+ * (ibcmd 8.3.27: 26 lists under the Russian name, every one unavailable; 250 under the English one). null: the rule says nothing */
+function oldModeListFieldUnavailable(ctx, owner, field) {
+    if (ctx.opts.ext || !ctx.opts.refName || !ctx.opts.tableHasField || !(ctx.opts.compat > 0 && ctx.opts.compat < 80300)) return null;
+    var props = listProps(owner.rec);
+    if (!listHasMainTable(props) || props.MainTableCategory?.[1] !== '1') return null;
+    var tableId = String(props.MainTable[2]), table = ctx.opts.refName(tableId) || '';
+    // An enumeration's list has the row picture too.
+    if (field === 'DefaultPicture') return /^Enum\./.test(table) && !owner.manual ? false : null;
+    var english = STD_FIELD_NAMES[field], russian = STD_FIELD_ENGLISH[field] && STD_FIELD_RUSSIAN[field];
+    if (!english && !russian) return null;
+    if (!owner.manual) return english && ctx.opts.tableHasField(tableId, english) && !ownMember(field) ? true : null;
+    if (!owner.queryText || owner.availFields || owner.brokenQuery) return null;
+    var cache = listProjection(owner), column = cache.cases.get((english ? field : russian).toLowerCase());
+    if (english) {
+        return column?.source && !column.alias && ctx.opts.tableHasField(tableId, english) &&
+            listProjectionTable(owner, cache, column.source[0])?.toLowerCase() === table.toLowerCase() ? true : null;
+    }
+    if (cache.cases.has(field.toLowerCase())) return null;
+    // The register's own member of that name, or a value under that alias, has no English name.
+    if (column && !column.alias && column.source && /^InformationRegister\./.test(table) && !ctx.opts.tableHasField(tableId, field)) return true;
+    if (column && column.alias && !column.source && /^Catalog\./.test(table)) return true;
+    return field === 'Posted' && !column && /^DocumentJournal\./.test(table) && mainTableSelectAll(owner, cache.projection, table) === false ? true : null;
+    function ownMember(name) { return !!ctx.opts.memberKind?.(tableId, name); }
+}
 function listTilde(ctx, owner, field) {
     if (!owner || !owner.fields) return false;
-    if (!owner.manual && owner.mainTable && ctx.opts.ext === false && ctx.opts.refName &&
+    var oldMode = oldModeListFieldUnavailable(ctx, owner, field);
+    if (oldMode !== null) return oldMode;
+    /* Up to the mode of 8.3.18 the row picture of a list without its main table stays plain, since 8.3.19 it is unavailable too
+     * (forms of 14 configurations in the modes 8.2.13 to 8.5.1). */
+    var plainPicture = field === 'DefaultPicture' && ctx.opts.ext === false && ctx.opts.compat > 0 && ctx.opts.compat < 80319;
+    if (!plainPicture && !owner.manual && owner.mainTable && ctx.opts.ext === false && ctx.opts.refName &&
         !ctx.opts.refName(String(listProps(owner.rec).MainTable[2]))) return true;
     if (listFieldMasked(ctx, owner, field)) return true;
     var projectedField = borrowedListProjectionUnavailable(ctx, owner, field);
@@ -1464,11 +1499,10 @@ function listTilde(ctx, owner, field) {
     /* The row picture belongs to the main table, independently of whether the
      * manual query can produce a data set. Enumerations and filter criteria
      * have no such picture; neither does a query without a main table. */
-    if (field === 'DefaultPicture' && owner.manual && !owner.mainTable &&
-        ctx.opts.ext === false && ctx.opts.compat > 0 && ctx.opts.compat <= 80308) return false;
+    if (plainPicture && owner.manual && !owner.mainTable) return false;
     if (ctx.opts.refName && field === 'DefaultPicture') {
         var picProps = listProps(owner.rec);
-        if (listHasMainTable(picProps) && /^(?:Enum|FilterCriterion)\./.test(String(ctx.opts.refName(String(picProps.MainTable[2])) || ''))) return true;
+        if (listHasMainTable(picProps) && /^(?:Enum|FilterCriterion)\./.test(String(ctx.opts.refName(String(picProps.MainTable[2])) || ''))) return !(plainPicture && /^Enum\./.test(String(ctx.opts.refName(String(picProps.MainTable[2])))));
         /* an extension up to 8.3.18 keeps the row picture of a manual list without a main table whatever its query,
          * in the row picture path and the always-used fields alike (КонтурЛогистика_Задачи, 8.3.14: plain even for "ВЫБРАТЬ 1 КАК Х") */
         if (owner.manual) return !listHasMainTable(picProps) && !legacyExtensionPicture(ctx, owner);
@@ -1509,7 +1543,13 @@ function listTilde(ctx, owner, field) {
         var selected = queryFields(legacyProjection);
         // Legacy document lists can retain an unresolved English path beside the query's Russian field.
         if (ctx.opts.refName && listHasMainTable(legacyList) && /^Document\./.test(ctx.opts.refName(legacyList.MainTable[2]) || '') &&
-            !/\.\s*\*/.test(legacyProjection) && selected['Ссылка'] && !selected.Ref) return true;
+            !/\.\s*\*/.test(legacyProjection) && selected['Ссылка'] && !selected.Ref) {
+            // Only a nested query gives the reference here: a list that selects it itself keeps the path (УТ 11: document lists).
+            var ownProjection = legacyListQuerySelect(owner, owner.queryText || legacyQuery[1].s);
+            return !ownProjection?.fields.some(function (column) {
+                return (column.alias || column.expression?.parts?.at(-1) || '').toLowerCase() === 'ссылка';
+            });
+        }
     }
     /* An explicitly selected English name belongs to the query's result,
      * even when the main table has no such standard field (or is absent). */
@@ -1986,7 +2026,8 @@ function dataPath(ctx, v, choiceLinkPath) {
             var id = String(p[0]);
             if (!owner) { owner = ctx.attrs[id]; if (!owner) return null; ownerId = id; parts.push(owner.name); continue; }
             var addedName = owner.addedNames && owner.addedNames[addedKey(v, i) + '/' + id];
-            if (addedName) { parts.push(addedName); continue; }
+            // A column of the attribute goes before one added to the same table under its number (УК: КлассыУсловийТрудаПоДолжностям).
+            if (addedName && !(i === 2 && owner.columns[id])) { parts.push(addedName); continue; }
             /* a settings composer that is a member of the object: {0} the settings, then its part */
             var composerPart = composerAt > 0 ? composerStep(parts, composerAt, id) : null;
             if (composerPart) { parts.push(composerPart); continue; }
@@ -2088,6 +2129,9 @@ function dataPath(ctx, v, choiceLinkPath) {
                 }
                 var referencePath = projectedListReferencePath(ctx, owner, fieldName);
                 if (referencePath === false) fieldTilde = true;
+                // The second entry of the same name in the field table is not the query's field.
+                var firstField = owner.fields.$firstId?.get(owner.fields[id]);
+                if (i === 2 && owner.manual && ctx.opts.ext === false && ctx.opts.refName && firstField && firstField !== id) fieldTilde = true;
                 if (!fieldTilde) fieldName = referencePath || listImplicitCatalogField(ctx, owner, fieldName) || fieldName;
                 if (fieldTilde) parts[0] = '~' + owner.name;
                 /* a nested field is named in the table by its whole path from the list (its second name then belongs to the folded path) */
@@ -2164,6 +2208,7 @@ var EXTRA_RULES = {
         WindowViewMode: { v85: true, raw: true, rawVersion: '59', at: [52], base: '0',
             xsiType: 'lf:FormWindowViewMode', values: { '1': 'InMainWindow', '2': 'InDialogWindow' } },
         ShowCommandBar: { v85: true, at: [17], base: '1', values: { '0': 'false', '2': 'true', '3': 'true' } },
+        ChildItemsTitleLocation: { v85: true, raw: true, rawVersion: '59', at: [55], base: '0', values: { '1': 'Left', '2': 'LeftIfPossible', '3': 'Top' } },
         /* the last cell of a form of version 59 (UNF85: 12 Compact 2, 1 NormalIfPossible 3, 103 without it 0) */
         /* the title of a form of version 59 shown on purpose: cell 57 (UNF85: 2430 true 1, 118 false 0, 3977 not set 2); the build's
          * name for ShowTitle of 8.5 (the rule of 8.3 keeps cell 40), the export reads the cell itself */
@@ -2203,7 +2248,7 @@ var EXTRA_RULES = {
     },
     Popup: { Importance: { v85: true, raw: true, at: [20, 9], base: '1',
         values: { '0': 'Main', '1': 'Normal', '2': 'Supplementary' } } },
-    ColumnGroup: { ShowTitleInCard: { v85: true, raw: true, at: [20, 14], base: '2',
+    ColumnGroup: { FixInCard: { v85: true, raw: true, at: [20, 13], base: '2', values: { '0': 'false', '1': 'true' } }, ShowInCard: { v85: true, raw: true, at: [20, 12], base: '1', values: { '0': 'false' } }, ShowTitleInCard: { v85: true, raw: true, at: [20, 14], base: '2',
         values: { '0': 'false', '1': 'true' } } },
     CommandBar: { AppearanceMode: { v85: true, raw: true, at: [20, 3], base: '0',
         values: { '1': 'CommandBar', '2': 'UsualGroup' } } },
@@ -2334,7 +2379,7 @@ var EXTRA_RULES = {
         BackPictureEffect: { v85: true, raw: true, rawVersion: '34', at: [53], base: '0', values: BACK_PICTURE_EFFECT_85 },
         CardPictureAndTitleAlign: { v85: true, raw: true, rawVersion: '34', at: [54], base: '0',
             values: { '0': 'Auto', '1': 'LeftHorizontallySidesVertically', '2': 'CenterHorizontallySidesVertically', '3': 'CenterHorizontallyCenterVertically' } },
-        ButtonImportance: { v85: true, multi: [[11], [44]], base: '0|0', skip: ['0|1', '0|2'], values: { '1|0': 'Main', '1|1': 'Main', '1|3': 'Main', '0|3': 'Supplementary' } } },
+        ButtonImportance: { v85: true, multi: [[11], [44]], base: '0|0', skip: ['0|1', '0|2'], values: { '1|0': 'Main', '1|1': 'Main', '1|2': 'Main', '1|3': 'Main', '0|3': 'Supplementary' } } },
     /* the representation keeps {4, value, …, value written}: 6 = not written */
     /* cell 5 of the list holds the value or 6 (not written) when the list has it; a shorter list keeps the value in cell 1 */
     Pages: {
@@ -2413,6 +2458,16 @@ VERSION_RULES['CheckBoxField 30'] = { AutoEditMode: AUTO_EDIT_85 };
 ['Title', 'ToolTip', 'TitleLocation', 'TitleHeight', 'Visible', 'Enabled', 'ReadOnly', 'VerticalAlign', 'EditMode', 'FooterHorizontalAlign'].forEach(function (name) {
     VERSION_RULES['CheckBoxField 30'][name] = RULES.CheckBoxField[name];
 });
+/* a check box and radio buttons of version 30 keep the properties of every field in the current cells */
+['CheckBoxField', 'RadioButtonField'].forEach(function (tag) {
+    ['DefaultItem', 'SkipOnInput', 'Visible', 'Enabled', 'ReadOnly', 'HorizontalAlign', 'EditMode', 'ShowInHeader', 'HeaderHorizontalAlign', 'ShowInFooter', 'CellHyperlink', 'AutoCellHeight'].forEach(function (name) {
+        VERSION_RULES[tag + ' 30'][name] = name === 'EditMode' ? { at: [26], base: '1', values: { '0': 'Directly', '2': 'EnterOnInput' } } : RULES[tag][name];
+    });
+});
+VERSION_RULES['RadioButtonField 30'].AutoEditMode = AUTO_EDIT_85;
+VERSION_RULES['CheckBoxField 30'].ThreeState = RULES.CheckBoxField.ThreeState;
+VERSION_RULES['RadioButtonField 30'].ItemHeight = RULES.RadioButtonField.ItemHeight;
+VERSION_RULES['Popup 17'] = Object.assign({}, VERSION_RULES['Popup 17'], { Visible: RULES.Popup.Visible });
 VERSION_RULES['UsualGroup 17'].Enabled = RULES.UsualGroup.Enabled;
 VERSION_RULES['UsualGroup 17'].ReadOnly = RULES.UsualGroup.ReadOnly;
 VERSION_RULES['PictureDecoration 8'] = { FileDragMode: { always: 'AsFile' } };
@@ -2437,6 +2492,21 @@ var EXTRA_VALUES = { Table: { RowSelectionMode: { '2': 'Cell' } }, ViewStatusAdd
     UsualGroup: { ShowTitle: { '1': 'true' }, Group: { '2': 'HorizontalIfPossible' } } };
 /* 8.5 keeps a property never set apart from its default: this value of the cell, and no tag is written (a file 8.5 made itself has them, one it converted has the defaults) */
 var V85_UNSET = { 'Form.WindowOpeningMode': { end: 8, value: '3' }, 'Form.Group': { end: 5, value: '4' }, 'Page.ScrollOnCompress': { path: [20, 21], value: '2' }, 'Table.RowSelectionMode': { path: [108], value: '2' }, 'UsualGroup.Representation': { path: [20, 35], value: '4' }, 'UsualGroup.Group': { path: [20, 36], value: '4' }, 'Page.Group': { path: [20, 20], value: '4' } };
+/* 8.5.4 keeps these properties twice and reads the later copy, the earlier one is for the older releases (cell oracle): the
+ * version of the record, the cell, what its values write ('' nothing; a value that is not here is left to the rule) */
+var ROWS_85 = { '0': 'Vertical', '1': 'Horizontal', '2': 'HorizontalIfPossible', '3': 'AlwaysHorizontal' };
+var LATER_COPIES = {
+    'Form.WindowOpeningMode': ['59', [51], { '0': 'DontBlock', '1': 'LockOwner', '2': 'LockWholeInterface' }], 'Form.Group': ['59', [54], ROWS_85],
+    'Page.Group': ['22', [20, 20], ROWS_85], 'Page.ScrollOnCompress': ['22', [20, 21], { '0': 'false', '1': 'true' }],
+    'Table.RowSelectionMode': ['73', [108], { '0': 'Cell', '1': 'Row' }],
+    EditMode: ['48', [59], { '0': 'Directly', '1': '', '2': 'EnterOnInput', '3': 'EnterOnInput' }], CellHyperlink: ['48', [69], { '0': '', '1': 'true' }]
+};
+function laterCopy(ctx, tag, name, raw) {
+    var copy = LATER_COPIES[tag + '.' + name] || /Field$/.test(tag) && LATER_COPIES[name];
+    if (!copy || !raw || raw[0] !== copy[0] || ctx.opts.ext !== false || !ctx.opts.v85 || tag === 'Form' && ctx.form83) return undefined;
+    var v = at(raw, copy[1]);
+    return typeof v === 'string' ? copy[2][v] : undefined;
+}
 var V85_DEFAULTS ={ Form: { WindowOpeningMode: 'DontBlock', Group: 'Vertical' }, UsualGroup: { Group: 'HorizontalIfPossible', Representation: 'WeakSeparation' }, Page: { Group: 'Vertical', ScrollOnCompress: 'false' }, Table: { RowSelectionMode: 'Cell' } };
 /* rules that replace the generated ones (the generated position fits only some records) */
 var OVERRIDE_RULES = {
@@ -2608,6 +2678,10 @@ var FIELD_COMMANDS = {
     },
     PDFDocumentField: {
         'f42d80c5-9a19-4be3-9f32-91fa5100caeb': 'ConvertToGrayScale',
+        // one by one through ibcmd 8.5.1
+        '4d567f43-e428-4aea-9b3f-a228567bba4d': 'GoToPage',
+        '67916de8-b666-4d6e-b899-29433f416ac8': 'Print',
+        'b070babd-edd9-4915-9538-3c2d25607304': 'Scale',
         '30f0b852-3284-4ae4-838b-f89b78388bdc': 'RotateClockwise',
         'e28575de-9fe8-4a8e-a285-13250de33d49': 'RotateCounterclockwise',
         'f04aeb5d-87f9-42c2-836c-1cce8a6c4bf3': 'SignatureProperties',
@@ -2672,15 +2746,30 @@ var OBJECT_FORM_COMMANDS = ['Copy', 'Delete', 'SetDeletionMark', 'Write', 'Write
 var VALUE_LIST_COMMANDS = ['CheckAll', 'Pickup', 'UncheckAll'];
 var DYNAMIC_LIST_COMMANDS = ['DynamicListStandardSettings', 'EditList', 'ListSettings', 'LoadDynamicListSettings', 'Refresh', 'SaveDynamicListSettings'];
 var DYNAMIC_LIST_SETTINGS = ['DynamicListStandardSettings', 'LoadDynamicListSettings', 'SaveDynamicListSettings'];
-function listHasMain(own) { var mt = listProps(own.rec).MainTable; return Array.isArray(mt) && mt.length >= 3 && String(mt[2]) !== '00000000-0000-0000-0000-000000000000'; }
+function listHasMain(own, ctx) {
+    var mt = listProps(own.rec).MainTable;
+    if (!Array.isArray(mt) || mt.length < 3 || String(mt[2]) === '00000000-0000-0000-0000-000000000000') return false;
+    // A configuration without the object the list names gives the list no main table (ТОИР: the cut-down configurations of its exchange).
+    return !(ctx.opts.ext === false && ctx.opts.refName && !ctx.opts.refName(String(mt[2])));
+}
+/* The attribute behind a table of a configuration's form holds plain values: its type is gone from the configuration, and the table
+ * is over no data the platform knows: command and event ids, no command set, no columns of its own (ТОИР, ibcmd 8.3.27–8.5.4). */
+function attributeHoldsScalar(ctx, attr) {
+    if (ctx.opts.ext !== false || !ctx.opts.refName || !attr || !attr.rec) return false;
+    var types = patternTypeNames(ctx, attr.rec[5]);
+    return !!types && types.length > 0 && types.every(function (type) { return /^xs:/.test(type || ''); });
+}
+function tableOverScalar(ctx, dp) {
+    return Array.isArray(dp) && dp[0] === '1' && Array.isArray(dp[1]) && dp[1].length === 1 && attributeHoldsScalar(ctx, ctx.attrs[String(dp[1][0])]);
+}
 function listAllowsCreateFolder(ctx, list) {
-    if (!ctx.opts.refName || !ctx.opts.tableHasField || !listHasMain(list)) return true;
+    if (!ctx.opts.refName || !ctx.opts.tableHasField || !listHasMain(list, ctx)) return true;
     var mainId = String(listProps(list.rec).MainTable[2]);
     return !ctx.opts.refName(mainId) || ctx.opts.tableHasField(mainId, 'IsFolder') !== false;
 }
 /* A journal can post as soon as one of its registered documents can post. */
 function listCannotPost(ctx, own) {
-    if (!ctx.opts.refName || !listHasMain(own)) return false;
+    if (!ctx.opts.refName || !listHasMain(own, ctx)) return false;
     var id = String(listProps(own.rec).MainTable[2]);
     var kind = String(ctx.opts.refName(id) || '').split('.')[0];
     if (kind === 'DocumentJournal') return ctx.opts.journalCannotPost?.(id) === true;
@@ -2705,11 +2794,11 @@ function listSelectsParent(list) {
 function listKindUnknown(ctx, cc, name) {
     if (!(MAIN_TABLE_COMMANDS.indexOf(name) >= 0 || name === 'SetDateInterval' || name === 'Post' || name === 'UndoPosting')) return false;
     var list = tableListAttr(ctx, cc[11]);
-    return !!list && (listHasMain(list) || ctx.opts.externalObject && list.manual);
+    return !!list && (listHasMain(list, ctx) || ctx.opts.externalObject && list.manual);
 }
 /* The interval command belongs to the main table, even for a manual query. */
 function listAllowsDateInterval(ctx, list) {
-    if (!listHasMain(list)) return false;
+    if (!listHasMain(list, ctx)) return false;
     var props = listProps(list.rec);
     var id = String(props.MainTable[2]);
     var kind = String(ctx.opts.refName(id) || '').split('.')[0];
@@ -2745,13 +2834,13 @@ function tableHasCommand(ctx, cc, name) {
         return path.length >= 3 && COMPOSER_AVAILABLE[path[path.length - 2]] === path[path.length - 1];
     }
     var list = tableListAttr(ctx, cc[11]);
-    if (name === 'SetDeletionMark' && list && ctx.opts.refName && listHasMain(list) &&
+    if (name === 'SetDeletionMark' && list && ctx.opts.refName && listHasMain(list, ctx) &&
         /^(?:InformationRegister|AccumulationRegister)\./.test(ctx.opts.refName(String(listProps(list.rec).MainTable[2])) || '')) return false;
-    if (list && ctx.opts.ext === false && ctx.opts.refName && !keepDisabledCommands && listHasMain(list) &&
+    if (list && ctx.opts.ext === false && ctx.opts.refName && !keepDisabledCommands && listHasMain(list, ctx) &&
         (VIEW_COMMANDS.includes(name) || name === 'LevelDown' || name === 'LevelUp') &&
         /^InformationRegister\./.test(ctx.opts.refName(String(listProps(list.rec).MainTable[2])) || '')) return false;
     if (list && ctx.opts.ext === false && ctx.opts.refName && ctx.opts.tableHasField &&
-        listHasMain(list) && (VIEW_COMMANDS.includes(name) || ['LevelDown', 'LevelUp', 'MoveItem'].includes(name))) {
+        listHasMain(list, ctx) && (VIEW_COMMANDS.includes(name) || ['LevelDown', 'LevelUp', 'MoveItem'].includes(name))) {
         var mainId = listProps(list.rec).MainTable[2];
         if (/^Catalog\.[^.]+$/.test(ctx.opts.refName(mainId) || '') && ctx.opts.tableHasField(mainId, 'Parent') === false) return false;
     }
@@ -2768,19 +2857,19 @@ function tableHasCommand(ctx, cc, name) {
     }
     if (list && mode82 && DYNAMIC_LIST_SETTINGS.indexOf(name) >= 0) return false;
     if (list && cc[17] === '0' && !keepDisabledCommands && ROW_SET_COMMANDS.indexOf(name) >= 0) return false;
-    if (list && ctx.opts.refName && !listHasMain(list) && (MAIN_TABLE_COMMANDS.indexOf(name) >= 0 || VALUE_ROW_COMMANDS.indexOf(name) >= 0)) return false;
+    if (list && ctx.opts.refName && !listHasMain(list, ctx) && (MAIN_TABLE_COMMANDS.indexOf(name) >= 0 || VALUE_ROW_COMMANDS.indexOf(name) >= 0)) return false;
     if (list && !keepDisabledCommands && (name === 'Post' || name === 'UndoPosting') && listCannotPost(ctx, list)) return false;
     /* an extension does not know the hierarchy of a borrowed table: an item moves within a manual query's list only with its parent
      * selected (АТ ПрисоединенныеФайлы without it drops MoveItem; four lists of конфигурация В and конфигурация Б with Родитель keep it);
      * the extension's own hierarchical table keeps it (КонтурЛогистика_НастройкиКонвертацииДокументов, Родитель only in ГДЕ) */
     if (list && ctx.opts.ext && name === 'MoveItem' && list.manual && list.fields
-        && !(ctx.opts.ownHierarchical && listHasMain(list) && ctx.opts.ownHierarchical(String(listProps(list.rec).MainTable[2])))
+        && !(ctx.opts.ownHierarchical && listHasMain(list, ctx) && ctx.opts.ownHierarchical(String(listProps(list.rec).MainTable[2])))
         && !Object.keys(list.fields).some(function (id) { return id !== '$second' && /^(?:Родитель|Parent)$/.test(String(list.fields[id])); })
         /* or the query selects it without a column (пр: Хозрасчетный.Родитель) */
         && !listSelectsParent(list)) return false;
     /* posting is a command of a list of documents or of a journal only (none other in four configurations) */
     if (list && ctx.opts.refName && (name === 'Post' || name === 'UndoPosting')
-        && !(listHasMain(list) && /^(?:Document|DocumentJournal)\./.test(String(ctx.opts.refName(String(listProps(list.rec).MainTable[2])) || '')))) return false;
+        && !(listHasMain(list, ctx) && /^(?:Document|DocumentJournal)\./.test(String(ctx.opts.refName(String(listProps(list.rec).MainTable[2])) || '')))) return false;
     if (list && ctx.opts.refName && name === 'SetDateInterval' && !listAllowsDateInterval(ctx, list)) return false;
     if (list === null && DYNAMIC_LIST_COMMANDS.indexOf(name) >= 0) return false;
     // A value table has neither tree views nor value-list commands. Selecting all rows requires multiple selection.
@@ -2791,12 +2880,18 @@ function tableHasCommand(ctx, cc, name) {
         if (vtn && vtn.length === 1 && vtn[0] === 'v8:ValueTable') return false;
     }
     if (list && ctx.opts.refName && name === 'ClearTableMarksAppearance') {
-        return ctx.opts.v85 && (!ctx.opts.compat || ctx.opts.compat >= 80501);
+        // a list without a main table has no such command (PayDesk: both lists of ФормаВыбораЧека)
+        return ctx.opts.v85 && (!ctx.opts.compat || ctx.opts.compat >= 80501) && listHasMain(list, ctx);
     }
     return true;
 }
 /* `cc`: the record in the current version (the data path of an older one is elsewhere) */
 /* `ofForm`: the names are the form's own (a form over its main list), not its table's */
+function oldMode82(ctx) {
+    return ctx.opts.ext === false && !!ctx.opts.refName && ctx.opts.compat > 0 && ctx.opts.compat < 80300;
+}
+/* the commands of a dynamic list's saved settings came with the mode of 8.3 */
+var LIST_SETTINGS_COMMANDS = ['LoadDynamicListSettings', 'SaveDynamicListSettings', 'DynamicListStandardSettings'];
 function tableCommandsShown(ctx, c, names, cc, ofForm) {
     var deleteIds = names.deleteIds, outputIds = names.outputIds;
     var clearMarksAvailable = !ctx.opts.newerFile && (ctx.opts.ext !== false || ctx.opts.v85);
@@ -2825,9 +2920,11 @@ function tableCommandsShown(ctx, c, names, cc, ofForm) {
         }
     }
     // The form's command set cannot exclude row operations on its non-editable main table in these modes.
-    if (ofForm && ctx.opts.ext === false && cc[17] === '0' && ctx.opts.compat >= 80300 && ctx.opts.compat <= 80308) {
-        names = names.filter(function (name) { return ROW_SET_COMMANDS.indexOf(name) < 0; });
+    if (ofForm && ctx.opts.ext === false && cc[17] === '0' && ctx.opts.compat > 0 && ctx.opts.compat <= 80308) {
+        names = names.filter(function (name) { return ROW_SET_COMMANDS.indexOf(name) < 0 || name === 'MoveItem' && oldMode82(ctx); });
     }
+    // The mode of 8.2 has neither the history of changes nor the link of a list's row.
+    if (ofForm && oldMode82(ctx)) names = names.filter(function (name) { return name !== 'ChangeHistory' && name !== 'GetURL'; });
     // 8.5 omits this exclusion when a button outside the tables refers to a command of the list's table.
     if (!ofForm && own && names.indexOf('ClearTableMarksAppearance') >= 0 && ctx.tableCommandsUsedOutside?.has(String(c[1]?.[0]))) {
         names = names.filter(function (n) { return n !== 'ClearTableMarksAppearance'; });
@@ -2850,7 +2947,7 @@ function tableCommandsShown(ctx, c, names, cc, ofForm) {
         });
     }
     var legacyCf85 = ctx.opts.ext === false && ctx.opts.v85 && c[0] === '55';
-    var main = ctx.opts.refName && own && listHasMain(own) && ctx.opts.refName(String(listProps(own.rec).MainTable[2]));
+    var main = ctx.opts.refName && own && listHasMain(own, ctx) && ctx.opts.refName(String(listProps(own.rec).MainTable[2]));
     if (!ofForm && ctx.opts.refName && deleteIds && deleteIds.length) {
         var mode82 = ctx.opts.compat > 0 && ctx.opts.compat < 80300;
         // The 8.3 register list uses the table-row command, even if an older exclusion lists a different Delete.
@@ -2861,7 +2958,7 @@ function tableCommandsShown(ctx, c, names, cc, ofForm) {
         var valueRows85 = types && types.length === 1 && /^v8:Value(?:Table|Tree)$/.test(types[0]);
         var expected = registerList || (mode82 || cf83 || valueRows85) && own === null ? '8d772f97-c0ef-47c0-9cb0-efea28c61341' :
             (mode82 || cf83 || legacyCf85) && /^(Catalog|Document)\./.test(main || '') ? 'ec576e13-1e76-4c33-98aa-a33204514227' : null;
-        if (cf83 && own && !listHasMain(own) || expected && deleteIds.indexOf(expected) < 0) names = names.filter(function (name) { return name !== 'Delete'; });
+        if (cf83 && own && !listHasMain(own, ctx) || expected && deleteIds.indexOf(expected) < 0) names = names.filter(function (name) { return name !== 'Delete'; });
     }
     if (!ofForm && (legacyCf85 || cf83 && c[0] === '55') && /^InformationRegister\./.test(main || '')) {
         names = names.filter(function (name) {
@@ -2880,8 +2977,8 @@ function tableCommandsShown(ctx, c, names, cc, ofForm) {
          * tables of ДО and ЗУП keep it, 26 of 1260 other list tables do) */
         var ddr = listProps(own.rec).DynamicalDataSelection;
         /* the 8.5 export keeps it (Бух3 8.5: ВыборПрисоединенногоФайла, which 8.3 drops) */
-        if (ctx.opts.refName && !ofForm && !ctx.opts.v85 && !listHasMain(own) && Array.isArray(ddr) && ddr[1] === '1') names = names.filter(function (n) { return n !== 'SelectAll'; });
-        var hasMain = listHasMain(own);
+        if (ctx.opts.refName && !ofForm && !ctx.opts.v85 && !listHasMain(own, ctx) && Array.isArray(ddr) && ddr[1] === '1') names = names.filter(function (n) { return n !== 'SelectAll'; });
+        var hasMain = listHasMain(own, ctx);
         // This older dynamic-list table does not export a clipboard exclusion for a standalone manual query.
         if (!ofForm && ctx.opts.ext === false && c[0] === '49' && own.manual && !hasMain) {
             names = names.filter(function (name) { return name !== 'CopyToClipboard'; });
@@ -2984,6 +3081,7 @@ EXTRA_RULES.GeographicalSchemaField.ReadOnly = { at: [14], base: '0', values: { 
     add('DendrogramField', { MinWidth: num(8), MaxHeight: num(10) });
     EXTRA_VALUES.Button.PictureLocation['4'] = 'Bottom';
 })();
+EXTRA_RULES.AutoCommandBar = { AppearanceMode: { v85: true, at: [20, 3], base: '0', values: { '1': 'CommandBar', '2': 'UsualGroup' } } };
 Object.values(CLASS8['77ffcc29']).forEach(function (tag) {
     EXTRA_RULES[tag] = Object.assign({
         EditMode: RULES.InputField.EditMode,
@@ -2996,6 +3094,10 @@ Object.values(CLASS8['77ffcc29']).forEach(function (tag) {
     ['CellHyperlinkRepresentation', 'CellHyperlinkDisplayVariant'].forEach(function (n) {
         if (fieldProps[n] && !EXTRA_RULES[tag][n]) EXTRA_RULES[tag][n] = CELL_HYPERLINK_85[n];
     });
+    if (PROPS && PROPS.kinds[tag] && PROPS.kinds[tag].props.ShowInCard) EXTRA_RULES[tag].ShowInCard = { v85: true, raw: true, rawVersion: '48', at: [66], base: '1',
+        values: { '0': 'false' } };
+    if (PROPS && PROPS.kinds[tag] && PROPS.kinds[tag].props.FixInCard) EXTRA_RULES[tag].FixInCard = { v85: true, raw: true, rawVersion: '48', at: [67], base: '2',
+        values: { '0': 'false', '1': 'true' } };
     if (PROPS && PROPS.kinds[tag] && PROPS.kinds[tag].props.WidthInCard) EXTRA_RULES[tag].WidthInCard = WIDTH_IN_CARD_85;
     if (PROPS && PROPS.kinds[tag] && PROPS.kinds[tag].props.AutoWidthInTable) EXTRA_RULES[tag].AutoWidthInTable = AUTO_WIDTH_IN_TABLE_85;
     if (PROPS && PROPS.kinds[tag] && PROPS.kinds[tag].props.AppearanceInCard) EXTRA_RULES[tag].AppearanceInCard = EXTRA_RULES.InputField.AppearanceInCard;
@@ -3054,10 +3156,16 @@ function emitProps(ctx, w, tag, c, done, ext) {
         var layout = rawCells && LEGACY_FORM_LAYOUTS[tag + ' ' + rawCells[0]];
         var legacyBlock = layout && rawCells[layout[1]];
         if (!layout || rawCells.length !== layout[0] || !Array.isArray(legacyBlock) ||
-            legacyBlock[0] !== layout[2] || legacyBlock.length !== layout[3]) {
+            !(legacyBlock[0] === layout[2] && legacyBlock.length === layout[3] ||
+                // a check box before the three states (Examinator 3.0: the block 6 of three cells)
+                tag === 'CheckBoxField' && legacyBlock[0] === '6' && legacyBlock.length === 3 ||
+                // the groups and pop-ups of a converted 8.2.13 form: the same block without its last cells (УПП: 27 forms)
+                tag === 'UsualGroup' && legacyBlock[0] === '11' && legacyBlock.length === 7 ||
+                tag === 'Popup' && rawCells[0] === '17' && legacyBlock[0] === '5' && legacyBlock.length === 4)) {
             ctx.note(tag + ': запись версии ' + c[0] + ', правила для ' + rules._version);
         }
-        rules = {};
+        // the groups of version 17 hold the cells of the later ones and end earlier (БЛМ, УТ 11: hidden pages, the pictures of the submenus)
+        rules = layout && rawCells[0] === '17' ? mergedRules(tag, rules) : {};
     }
     else rules = mergedRules(tag, rules);
     var kind = PROPS && PROPS.kinds[tag];
@@ -3067,6 +3175,11 @@ function emitProps(ctx, w, tag, c, done, ext) {
         order = order.filter(function (name) { return name !== 'MinWidth' && name !== 'PlacementArea'; });
         order.splice(order.indexOf('MaxWidth') + 1, 0, 'MinWidth');
         order.splice(order.indexOf('GroupVerticalAlign') + 1, 0, 'PlacementArea');
+    }
+    // ibcmd 8.5.4 writes it before the edit mode (PayDesk: input, label and check box fields).
+    if (order.indexOf('ShowInCard') > order.indexOf('AutoEditMode') && order.indexOf('AutoEditMode') >= 0) {
+        order = order.filter(function (name) { return name !== 'ShowInCard' && name !== 'FixInCard'; });
+        order.splice(order.indexOf('AutoEditMode'), 0, 'ShowInCard', 'FixInCard');
     }
     if (tag === 'SpreadSheetDocumentField' && order.indexOf('ShowRowAndColumnNames') > order.indexOf('ViewScalingMode')) {
         order = order.filter(function (name) { return name !== 'ViewScalingMode'; });
@@ -3090,6 +3203,11 @@ function emitProps(ctx, w, tag, c, done, ext) {
     if ((tag === 'ViewStatusAddition' || tag === 'SearchControlAddition' || tag === 'SearchStringAddition') &&
         order.indexOf('Enabled') < order.indexOf('Visible')) {
         order = order.map(function (name) { return name === 'Enabled' ? 'Visible' : name === 'Visible' ? 'Enabled' : name; });
+    }
+    // 8.5.4 writes their visibility by roles first (Examinator: 3 of 3)
+    if (ctx.opts.platformExport && ctx.opts.v85 && /Addition$/.test(tag) && order.indexOf('UserVisible') > order.indexOf('AdditionSource') && order.indexOf('AdditionSource') >= 0) {
+        order = order.filter(function (name) { return name !== 'UserVisible'; });
+        order.splice(order.indexOf('AdditionSource'), 0, 'UserVisible');
     }
     if (tag === 'ViewStatusAddition' && (ctx.opts.ext === false || ctx.opts.version === '2.22') && order.indexOf('Title') >= 0 &&
         order.indexOf('AdditionSource') > order.indexOf('Title')) {
@@ -3122,6 +3240,8 @@ function emitProps(ctx, w, tag, c, done, ext) {
             }
         }
         if (done[name]) { done[name](); return; }
+        var later = laterCopy(ctx, tag, name, rawCells);
+        if (later !== undefined) { if (later) w.leaf(name, later); return; }
         if (tag === 'InputField' && name === 'EditTextUpdate' && rawCells?.[0] === '33' && at(rawCells, [39, 0]) === '31') {
             var update = RULES.InputField.EditTextUpdate.values[at(rawCells, [39, 43])];
             if (update) w.leaf(name, update);
@@ -3129,7 +3249,7 @@ function emitProps(ctx, w, tag, c, done, ext) {
         }
         if (nv && nv.indexOf(name) >= 0) return;
         // The legacy page block predates ScrollOnCompress. Native exports omit it.
-        if (tag === 'Page' && name === 'ScrollOnCompress' && rawCells?.[0] === '19' && at(rawCells, [20, 0]) === '11') return;
+        if (tag === 'Page' && name === 'ScrollOnCompress' && (rawCells?.[0] === '19' && at(rawCells, [20, 0]) === '11' || rawCells?.[0] === '17')) return;
         /* These legacy table records predate search string, view status and search control locations. */
         if (tag === 'Table' && rawCells && (rawCells[0] === '42' || rawCells[0] === '44') &&
             (name === 'SearchStringLocation' || name === 'ViewStatusLocation' || name === 'SearchControlLocation')) { w.leaf(name, 'None'); return; }
@@ -3139,7 +3259,7 @@ function emitProps(ctx, w, tag, c, done, ext) {
             rawCells[0] === '19' && at(rawCells, [20, 0]) === '17') { w.leaf(name, 'Usual'); return; }
         if (omitUsualBehavior && name === 'Behavior' && rawCells && /^(29|38)$/.test(at(rawCells, [20, 0])) && at(rawCells, [20, 28]) === '3') { w.leaf(name, 'Auto'); return; }
         /* the earliest group record has no behavior cell: before the mode of 8.3.20 it is written as Auto (266 of 266 groups, ibcmd 8.3.27) */
-        if (omitUsualBehavior && name === 'Behavior' && rawCells && rawCells[0] === '17' && at(rawCells, [20, 0]) === '12') { w.leaf(name, 'Auto'); return; }
+        if (omitUsualBehavior && name === 'Behavior' && rawCells && rawCells[0] === '17' && /^1[12]$/.test(at(rawCells, [20, 0]))) { w.leaf(name, 'Auto'); return; }
         if (ctx.opts.v85 && tag === 'UsualGroup' && name === 'Behavior' && rawCells) {
             var behaviorBlock = at(rawCells, [20, 0]);
             // Since 8.3.20 the implicit Auto behavior of a legacy group is omitted.
@@ -3236,7 +3356,7 @@ function emitProps(ctx, w, tag, c, done, ext) {
             /* a property of the form's kind: present only when set */
             /* Older report forms inherit these defaults when the cells are absent. */
             if (tag === 'Form' && ext && ext['7'] !== undefined && ext[r.ext] === undefined &&
-                (name === 'AutoShowState' || name === 'ReportResultViewMode' || name === 'ViewModeApplicationOnSetReportResult')) { w.leaf(name, 'Auto'); return; }
+                (name === 'AutoShowState' || name === 'ReportResultViewMode' || name === 'ViewModeApplicationOnSetReportResult')) { w.leaf(name, name === 'AutoShowState' && +ctx.tree[1][0] <= 26 ? 'ShowOnComposition' : 'Auto'); return; }
             if (!ext || ext[r.ext] === undefined) {
                 /* a borrowed form with its own main object attribute and no cell: the kind's default (пр: ПланЗакупок, the attribute 1000002; one adopted from the base writes none: Клиента БР_АктыИнвентаризаций, 1) */
                 if (tag === 'Form' && ctx.opts.ext && (adoptedForm || inBaseForm) && KIND_FORM_DEFAULTS[name] && Array.isArray(ctx.formExcluded) && +ctx.formExcluded[0] > 0) {
@@ -3322,6 +3442,7 @@ function emitProps(ctx, w, tag, c, done, ext) {
             return;
         }
         if (EXTRA_VALUES[tag] && EXTRA_VALUES[tag][name] && EXTRA_VALUES[tag][name][sv]) { w.leaf(name, EXTRA_VALUES[tag][name][sv]); return; }
+        if (tag === 'PictureField' && name === 'PictureSize' && PICTURE_FIELD_RULES.PictureSize.values[sv]) { w.leaf(name, PICTURE_FIELD_RULES.PictureSize.values[sv]); return; }
         ctx.note(tag + '.' + name + ' = ' + sv);
     });
 }
@@ -3385,7 +3506,7 @@ function choiceListCell(c, tag) {
     // Early field blocks store choice entries under a version 1 list header.
     var flatList = radio && at(c, [39, 0]) === '8' && at(c, [39, 1, 0]) === '3' ? at(c, [39, 1]) : null;
     if ((radio && (c[0] === '30' || c[0] === '32')) ||
-        (tag === 'InputField' && c[0] === '30' && at(c, [39, 0]) === '26')) {
+        (tag === 'InputField' && c[0] === '30' && /^2[56]$/.test(at(c, [39, 0])))) {
         var list = at(c, [39, 1]);
         if (Array.isArray(list) && list[0] === '1' && /^\d+$/.test(list[1]) && list.length === 2 + 2 * Number(list[1]) &&
             isStr(list[2]) && list[2].s === '' && at(list, [3, 1]) === CHOICE_ITEM_UUID) return list;
@@ -3394,7 +3515,7 @@ function choiceListCell(c, tag) {
         var a = c[i];
         if (Array.isArray(a) && /^\d+$/.test(a[0]) && Array.isArray(a[1]) && a[1][0] === '3' && a[0] !== '3') a = a[1];
         if (flatList && a === flatList && Array.isArray(a[2])) a = [a[0], a[1], ...a[2]];
-        if (Array.isArray(a) && a[0] === '3' && /^\d+$/.test(a[1]) && isStr(a[2]) && a[2].s === '' && Array.isArray(a[3]) && isStr(a[3][0]) && a[3][1] === CHOICE_ITEM_UUID) return a;
+        if (Array.isArray(a) && a[0] === '3' && /^\d+$/.test(a[1]) && isStr(a[2]) && Array.isArray(a[3]) && isStr(a[3][0]) && a[3][1] === CHOICE_ITEM_UUID) return a;
     }
     return null;
 }
@@ -3502,12 +3623,12 @@ function choiceListXml(ctx, w, cell, itemName) {
         if (!Array.isArray(it) || !Array.isArray(it[2])) return false;
         var cv = choiceValue(ctx, it[2]);
         if (!cv) return false;
-        items.push([it[2][5], cv, pictureValue(it[2][6], 'Picture', b64bytes, ctx.opts.unresolvedType != null)]);
+        items.push([it[2][5], cv, pictureValue(it[2][6], 'Picture', b64bytes, ctx.opts.unresolvedType != null), isStr(cell[2 + 2 * i]) ? cell[2 + 2 * i].s : '']);
     }
     w.open('ChoiceList');
     items.forEach(function (x) {
         w.open('xr:Item');
-        w.empty('xr:Presentation');
+        w.leaf('xr:Presentation', x[3]);
         w.leaf('xr:CheckState', '0');
         w.open('xr:Value', ' xsi:type="FormChoiceListDesTimeValue"');
         choiceValueXml(w, x[0], x[1]);
@@ -3573,7 +3694,7 @@ COLOR_PATHS.CalendarField = { Font: [39, 10], BorderColor: [39, 11] };
 Object.assign(COLOR_PATHS.CheckBoxField, { BorderColor: [39, 2], BackColor: [39, 3], TextColor: [39, 6], Font: [39, 7] });
 COLOR_PATHS.ColumnGroup.TitleBackColor = [20, 6];
 /* the search string: {width, …, back colour?, text colour, border colour, font} (КонтурЛогистика_Задачи: TextColor style:SpecialTextColor) */
-COLOR_PATHS.SearchStringAddition = { TextColor: [13, 4], BorderColor: [13, 5], Font: [13, 6] };
+COLOR_PATHS.SearchStringAddition = { BackColor: [13, 3], TextColor: [13, 4], BorderColor: [13, 5], Font: [13, 6] };
 Object.assign(COLOR_PATHS.InputField, {
     MultipleValuesFont: [39, 62, 5], MultipleValuesTextColor: [39, 62, 6], MultipleValuesBackColor: [39, 62, 7]
 });
@@ -3602,7 +3723,7 @@ COLOR_PATHS.HTMLDocumentField.TitleFont = [32];
 ['Popup', 'CommandBar', 'ButtonGroup', 'Pages'].forEach(function (t) { COLOR_PATHS[t] = Object.assign({ TitleTextColor: [16], TitleFont: [17] }, COLOR_PATHS[t] || {}); });
 var TX = root.V8TemplateXml || (typeof require === 'function' ? (function () { try { return require('./v8-template-xml.js'); } catch (e) { return null; } })() : null);
 /* a border {3, kind, {colour}, style, width, 0, line}: the cell of an element, the style it has unset, the styles exports show */
-var BORDER_PATHS = { LabelDecoration: [18, 8, '0'], ExtendedTooltip: [18, 8, '0'], PictureDecoration: [18, 7, '0'], LabelField: [39, 14, '0'], PictureField: [39, 13, '1'], HTMLDocumentField: [39, 13, '0'], CalendarField: [39, 18, '1'] };
+var BORDER_PATHS = { LabelDecoration: [18, 8, '0'], ExtendedTooltip: [18, 8, '0'], PictureDecoration: [18, 7, '0'], LabelField: [39, 14, '0'], PictureField: [39, 13, '1'], HTMLDocumentField: [39, 13, '0'], CalendarField: [39, 18, '1'], PeriodField: [39, 8, '1'] };
 /* 200: a double border (Клиента: БР_ЗаявкаНаОтгрузку, Декорация2) */
 var BORDER_STYLES = { 0: 'WithoutBorder', 1: 'Single', 2: 'Embossed', 3: 'Indented', 4: 'Underline', 7: 'Overline', 200: 'Double' };
 var BORDER_REFS = { '-18': 'ControlBorder' };
@@ -3661,6 +3782,7 @@ function colorProps(ctx, tag, c, done, rawC) {
                 var font = cell.join(',');
                 if ((legacyAppearance || ctx.opts.v85 && legacyCompatibility) && font === '7,3,0,0,100' ||
                     tag === 'RadioButtonField' && prop === 'TitleFont' && /^[78],3,0,0,100$/.test(font) ||
+                    tag === 'UsualGroup' && prop === 'TitleFont' && ctx.opts.v85 && ctx.opts.ext === false && /^[78],3,0,/.test(font) && !/,1,100$/.test(font) ||
                     tag === 'UsualGroup' && prop === 'TitleFont' && font === '6,3,0,0' &&
                     (c[0] === '17' || c[0] === '22' && ctx.opts.v85 && ctx.opts.compat > 0 && ctx.opts.compat < 80300)) fa = ' kind="AutoFont"';
             }
@@ -3705,6 +3827,7 @@ function colorProps(ctx, tag, c, done, rawC) {
 /* ChoiceParameterLinks {5006, n, (name, 1, {path}, change)×n} followed by ChoiceParameters {0, n, (name, {"#", 0e704aa2…, value})×n} */
 /* one link at p: name, the number of the path's cells, the cells ({id}, {id, table}, {0, member}, {-code}), the change.
  * The attribute it follows by name; of a borrowed form, unknown here, by the cells themselves */
+/* 8.5.4 keeps the links twice: {5006, …} for the older releases and {5007, …} with two more strings in a link, which it reads */
 function choiceLink(ctx, links, p) {
     var m = +links[p + 1], cells = links.slice(p + 2, p + 2 + m), change = links[p + 2 + m];
     if (!(isStr(links[p]) && m > 0 && cells.length === m && cells.every(Array.isArray) && /^[01]$/.test(String(change)))) return null;
@@ -3715,7 +3838,7 @@ function choiceLink(ctx, links, p) {
         if (path) ctx.opts.onProjectedFormValue();
     }
     if (!path) path = cells.map(function (x) { return x.map(String).join(':'); }).join('/');
-    return { item: [links[p].s, path, change === '1' ? 'DontChange' : 'Clear'], next: p + 3 + m };
+    return { item: [links[p].s, path, change === '1' ? 'DontChange' : 'Clear'], next: p + 3 + m + (links[0] === '5007' ? 2 : 0) };
 }
 function shadowedChoicePath(ctx, cells) {
     var id = String(cells[0][0]);
@@ -3782,7 +3905,8 @@ function choiceParams(ctx, tag, c0, done) {
         for (var i = 0; i < sub.length; i++) if (Array.isArray(sub[i]) && (sub[i][0] === '5006' || sub[i][0] === '5004') && /^\d+$/.test(sub[i][1])) { c = sub; k = i; break; }
     }
     if (k < 0) return;
-    var links = c[k], n = +links[1];
+    // an older record raised to the newest one has an empty {5007, 0} beside its links
+    var links = c.find(function (x) { return Array.isArray(x) && x[0] === '5007' && +x[1] > 0; }) || c[k], n = +links[1];
     if (n) {
         var items = [], p = 2;
         for (var j = 0; j < n; j++) {
@@ -3791,6 +3915,7 @@ function choiceParams(ctx, tag, c0, done) {
             items.push(link.item);
             p = link.next;
         }
+        if (!items && ctx.opts.platformExport) ctx.note(tag + '.ChoiceParameterLinks');
         if (items) done.ChoiceParameterLinks = function () {
             var w = done.__w;
             w.open('ChoiceParameterLinks');
@@ -3908,7 +4033,7 @@ function defaultCompanion(ctx, w, tag, owner, generatedChild, legacyOwner) {
     if (!ctx.__itemByName) { ctx.__itemByName = {}; Object.keys(ctx.items).forEach(function (k) { var v = ctx.items[k]; if (typeof v === 'string' && /^\d+$/.test(k) && !(v in ctx.__itemByName)) ctx.__itemByName[v] = k; }); }
     var kept = expectedName ? ctx.__itemByName[expectedName] : undefined;
     if (kept !== undefined) delete ctx.__itemByName[expectedName];
-    var legacyNames = legacyOwner || ctx.tree[1][0] === '28' && ctx.opts.compat > 0 && ctx.opts.compat <= 80308;
+    var legacyNames = legacyOwner || +ctx.tree[1][0] <= 28;   // in every mode: БЛМ, 8.3.25
     var name = kept !== undefined || legacyNames ? expectedName : '';
     /* The runtime gives children of a newly created addition unused numeric names. */
     if (!name && kept === undefined && generatedChild) {
@@ -4096,7 +4221,8 @@ function element(ctx, w, cls, rec) {
                     if (!list.manual && document && (!savedMap || +savedMap[2] <= +fieldId)) {
                         ctx.note(tag + '.DataPath ' + s(path));
                     } else recordDetachedFormField(ctx, list, [bindingKind, id, attribute, fieldId]);
-                } else ctx.note(tag + '.DataPath ' + s(path));
+                } else if (!(ctx.opts.platformExport && path[0] === '2' && path[1]?.length === 1 && path[2]?.length === 1 &&
+                    list?.fields && /^\d+$/.test(fieldId))) ctx.note(tag + '.DataPath ' + s(path));   // a field the list lost: the platform writes no path
             }
         };
         done.FooterDataPath = function () {
@@ -4137,7 +4263,7 @@ function element(ctx, w, cls, rec) {
         var state = groupBlock[titleAt];
         if (state === '0' || state === '1') w.leaf('ShowTitle', state === '1' ? 'true' : 'false');
     };
-    if (ctx.opts.v85 && tag === 'UsualGroup' && at(k.c, [20, 0]) === '38') done.ShowAsCard = function () {
+    if (ctx.opts.v85 && tag === 'UsualGroup' && /^3[5-8]$/.test(at(k.c, [20, 0]))) done.ShowAsCard = function () {
         if (k.c[20][29] === '1') w.leaf('ShowAsCard', 'true');
     };
     if (tag === 'Page' || tag === 'UsualGroup') titleDataPath(ctx, tag, c, done);
@@ -4179,7 +4305,8 @@ function element(ctx, w, cls, rec) {
             AllowRootChoice: [12, function () { return lb(12); }],
             UpdateOnDataChange: [14, function () { return { '0': 'Auto', '1': 'DontUpdate' }[le[14][2]] || null; }],
             /* beside a list's row picture it is left from that list as well (ЗУП: value trees, the block {19, 20}; ibcmd 8.5.1 and 8.5.4 write nothing) */
-            AllowGettingCurrentRowURL: [20, function () { return le['19'] ? null : lb(20); }]
+            /* the mode of 8.2 has no such property outside a list */
+            AllowGettingCurrentRowURL: [20, function () { return le['19'] || !ctx.opts.ext && ctx.opts.compat > 0 && ctx.opts.compat < 80300 ? null : lb(20); }]
         };
         Object.keys(ownList).forEach(function (n) {
             var code = ownList[n][0], value = ownList[n][1];
@@ -4216,17 +4343,17 @@ function element(ctx, w, cls, rec) {
     if (tag === 'SpreadSheetDocumentField' && Array.isArray(c[39])) done.ShowGroups = function () {
         /* a block of version 13 keeps the groups shown in cell 14, 0 = hidden (АТ: the same field, ShowGroups false) */
         /* so does one of version 15 (ВитринаЭлементов; the pairs keep the cell set) */
-        if ((c[39][0] === '9' || c[39][0] === '13' || c[39][0] === '15') && c[39][14] === '0') w.leaf('ShowGroups', 'false');
+        if (/^(?:9|12|13|15)$/.test(c[39][0]) && c[39][14] === '0') w.leaf('ShowGroups', 'false');
     };
     if (tag === 'CheckBoxField' && k.c[0] === '30' && k.c[16] === '1') done.DefaultItem = function () { w.leaf('DefaultItem', 'true'); };
     /* the shortcut of an element: {0, key, modifiers} in its own cell of the record */
-    if (SHORTCUT_AT[tag] !== undefined) done.Shortcut = function () { var sc = shortcutText(ctx, k.c[SHORTCUT_AT[tag]]); if (sc) w.leaf('Shortcut', sc); };
+    if (SHORTCUT_AT[tag] !== undefined) done.Shortcut = function () { var sc = shortcutText(ctx, k.c[SHORTCUT_AT[tag]], k.c[0] === '12'); if (sc !== null) w.leaf('Shortcut', sc); };
     // Versions 28, 29 and 34 store VerticalStretch in cell 39.
     if (tag === 'Button' && (k.c[0] === '28' || k.c[0] === '29' || !ctx.opts.v85 && k.c[0] === '34')) done.VerticalStretch = function () { if (k.c[39] === '1') w.leaf('VerticalStretch', 'true'); };
     /* the types an input field takes: the pattern in cell 34 of its block (конфигурация Б: БанковскийСчетКонтрагента) */
     if (tag === 'InputField' && Array.isArray(c[39]) && Array.isArray(c[39][34]) && c[39][34].length > 1) done.AvailableTypes = function () { typeXml(ctx, w, c[39][34], 'AvailableTypes'); };
-    /* a table of version 73 keeps it in cell 51 (Sbis: Ctrl+S); version 55 the same */
-    if (tag === 'Table' && (k.c[0] === '73' || k.c[0] === '55') && Array.isArray(k.c[51])) done.Shortcut = function () { var sc = shortcutText(ctx, k.c[51]); if (sc) w.leaf('Shortcut', sc); };
+    /* a table of version 73 keeps it in cell 51 (Sbis: Ctrl+S); versions 53 and 55 the same */
+    if (tag === 'Table' && (k.c[0] === '73' || k.c[0] === '55' || k.c[0] === '53') && Array.isArray(k.c[51])) done.Shortcut = function () { var sc = shortcutText(ctx, k.c[51]); if (sc !== null) w.leaf('Shortcut', sc); };
     /* The presence flag and the visibility override are independent of the bar's location and row colouring. */
     /* 8.3 does not expose the separate visibility override. In 8.5 the
      * effective location follows that override; an explicit None stays hidden. */
@@ -4357,7 +4484,7 @@ function element(ctx, w, cls, rec) {
         var inheritedData = done.__noData && (adoptedForm || inBaseForm) && parentSource && parentSource.hasData;
         var unbound = unresolvedExternalTableSource ||
             done.__noData && (adoptedForm || inBaseForm || (ctx.opts.ext === false || ctx.opts.ext === true) && ctx.opts.refName);
-        eventsXml(ctx, w, tag, k.c, inheritedData ? false : done.__pseudoList || (unbound ? 'data' : false));
+        eventsXml(ctx, w, tag, k.c, inheritedData ? false : done.__pseudoList || (unbound ? 'data' : tag === 'Table' && tableOverScalar(ctx, k.c[11])));
     };
     if (tag === 'Button') {
         if (ctx.opts.v85 && k.c[0] === '34') done.ShowAsCard = function () {
@@ -4389,7 +4516,7 @@ function element(ctx, w, cls, rec) {
             /* a hyperlink's automatic importance is not written (БСП: ПодключитьОтключитьОбсуждения, shape None) */
             var importance = { '0': 'Main', '2': 'Supplementary' }[k.c[56]];
             // The legacy supplementary flag can coexist with automatic importance.
-            if (k.c[56] === '1' && k.c[45] !== '2' && k.c[11] === '1' && /^[013]$/.test(k.c[44])) importance = 'Main';
+            if (k.c[56] === '1' && k.c[45] !== '2' && k.c[11] === '1' && /^[0-3]$/.test(k.c[44])) importance = 'Main';
             if (importance) w.leaf('ButtonImportance', importance);
         };
         done.LocationInCommandBar = function () {
@@ -4517,7 +4644,7 @@ function listFormCommandAvailable(ctx, name) {
         });
         if (tables.length) return tables.some(function (table) { return tableHasCommand(ctx, table, name); });
     }
-    if (!listHasMain(list)) return false;
+    if (!listHasMain(list, ctx)) return false;
     if (name === 'CreateFolder') return listAllowsCreateFolder(ctx, list);
     var mainId = String(listProps(list.rec).MainTable[2]);
     if (!/^Catalog\./.test(ctx.opts.refName(mainId) || '') || !ctx.opts.tableHasField) return true;
@@ -4542,7 +4669,9 @@ function commandName(ctx, v) {
     var objRef = objName.split('.').length === 2 && !!OBJECT_COMMANDS[objName.split('.')[0]];
     // A context menu does not own the table's standard commands.
     if (inContextMenu && !objRef) return n + ':' + u;
-    var std = !objRef && (FIELD_COMMANDS[ctx.itemTags?.[n]]?.[u] ||
+    // The form of a task names two of its commands in its own way (Альфа: ЗадачаИМ).
+    var taskForm = n === '0' && ctx.mainType?.length === 1 && /^cfg:TaskObject\./.test(ctx.mainType[0] || '');
+    var std = !objRef && (taskForm && TASK_FORM_COMMANDS[u] || FIELD_COMMANDS[ctx.itemTags?.[n]]?.[u] ||
         NAMES.commands[u] || EXTRA_COMMANDS[u] || TABLE_COMMANDS[u] || LEARNED_COMMANDS[u]);
     if (!std && ctx.opts.refName) {
         /* a command of the configuration (or an unresolved reference, written as it is) */
@@ -4562,7 +4691,7 @@ function commandName(ctx, v) {
     if (std === 'Delete' && ctx.opts.ext === false && ctx.opts.refName) {
         var list = n === '0' ? Object.values(ctx.attrs).find(function (attr) { return attr.rec?.[10] === '1' && isDynamicList(attr); }) :
             tableListAttr(ctx, ctx.itemData?.[n]);
-        var mainTable = list && listHasMain(list) && ctx.opts.refName(String(listProps(list.rec).MainTable[2]));
+        var mainTable = list && listHasMain(list, ctx) && ctx.opts.refName(String(listProps(list.rec).MainTable[2]));
         var rowDelete = n === '0' ? '1cc781aa-f32b-4dc7-996a-6c38c3deda5c' : '8d772f97-c0ef-47c0-9cb0-efea28c61341';
         if (u === rowDelete && /^(Catalog|Document)\./.test(mainTable || '')) return n + ':' + u;
         if (n !== '0' && u === 'ec576e13-1e76-4c33-98aa-a33204514227' &&
@@ -4578,6 +4707,7 @@ function commandName(ctx, v) {
         if (std === 'Generate' && ctx.opts.ext === false && ctx.opts.refName &&
             (ctx.mainType?.length !== 1 || !/^cfg:ReportObject(?:\.|$)/.test(ctx.mainType[0]))) return n + ':' + u;
         if (!listFormCommandAvailable(ctx, std)) return n + ':' + u;
+        if (oldMode82(ctx) && LIST_SETTINGS_COMMANDS.includes(std)) return n + ':' + u;
         // The list's Find identifier is available as a form command only with a main dynamic list.
         if (u === 'bdefa701-6685-453e-a02a-3683d0cc16d3' && ctx.mainType?.[0] !== 'cfg:DynamicList' &&
             ctx.opts.refName && !adoptedForm && !inBaseForm) return n + ':' + u;
@@ -4600,6 +4730,8 @@ function commandName(ctx, v) {
     if (excluded && excluded.indexOf(u) >= 0) return n + ':' + u;
     /* a standard command of an element that has none (a button): the export writes the cells as they are */
     if (owner && ctx.itemTags && ctx.itemTags[n] && ctx.itemTags[n] !== 'Table' && !/Field$/.test(ctx.itemTags[n])) return n + ':' + u;
+    /* neither has a picture field the commands of a list (ТОИР: a field that took the place of a table, ibcmd 8.5.4) */
+    if (owner && ctx.opts.ext === false && ctx.itemTags?.[n] === 'PictureField' && /^(?:Create|CreateFolder|Change|Copy|SetDeletionMark)$/.test(std)) return n + ':' + u;
     /* an extended tooltip has no standard commands (АРМ_Менеджер: the sort and output buttons of a table bound to a page's tooltip) */
     if (owner && ctx.tooltips && ctx.tooltips[n]) return n + ':' + u;
     /* an element the form no longer has: the cells as they are */
@@ -4622,6 +4754,7 @@ function commandName(ctx, v) {
 /* `pathOnly`: only a path the extension cannot name; a list whose query reads what the extension lacks keeps its table's commands
  * (Битрикс24: ФормаВыбораСотрудников keeps Choose) */
 function tableUnresolved(ctx, dp, pathOnly) {
+    if (tableOverScalar(ctx, dp)) return true;
     if (!ctx.opts.ext || !Array.isArray(dp) || !(+dp[0] > 0)) return false;
     if (!dataPath(ctx, dp) && !(pathOnly && inheritedAttributePath(ctx, dp))) return true;
     if (pathOnly) return false;
@@ -4650,7 +4783,7 @@ LEARNED_COMMANDS['198ea630-fda2-4cda-8a23-f999f4c67ee6'] = 'CustomizeForm';
 EXTRA_COMMANDS['3772996b-41f4-4c47-a5a8-ea397db424ae'] = 'Close';
 /* Events of object forms the names table lacks (learned from exports by the handler text). */
 /* a planner field's events (ЗУП 8.5: ЗаписиРабочегоКалендаря.ВыборВремени) */
-var EXTRA_EVENTS = {"2c8ad9e0-53f0-406d-9c8b-460f6cb6fd74":"BeforeCreate","5e6c8466-44d0-4fd0-8d87-ac749c16ff60":"OnCurrentRepresentationPeriodChange","68fc3ed6-a517-4843-a7a4-473cf4e27209":"OnEditEnd","6f758c30-b414-4949-a236-584bccb0102a":"BeforeDelete","82f5f464-5aa5-4efc-9813-51432c74ff8e":"BeforeStartEdit","b56fa930-855b-4e67-a87c-8ea917d1dfab":"BeforeStartQuickEdit","b6aaed5c-8a5a-4a03-bd5b-1f14d0f099ec":"Selection","be7d3bef-f900-44da-a5e9-88da3c0a9a8a":"OnActivate","c676f87f-6c33-4dba-aad8-0526726d1bcf":"OnHover","674956b3-e469-4fdc-acf5-24ebf88cf7ab":"URLGetProcessing","147fd867-8f22-4463-939d-4b48c5860c89":"OnSelectedRowsSetChange","b98da5a8-349c-4159-a6a8-17a34ceb10ec":"OnChangeDisplaySettings","93dfba16-26db-46f8-acb5-4f92f50c855f":"NavigationProcessing","53325f0c-b112-4c44-ab12-5d1ee0b1f07b":"DocumentComplete","047d4d09-961c-4bdc-8519-eef10674c35b":"AfterWrite","213d1900-dcad-4616-9f20-3f077156a40f":"AfterWriteAtServer","390d5e4b-e732-4c88-8748-9e211a416984":"OnReadAtServer","bf0ac0e1-bcbb-4dfe-8fc4-0b1923b461a6":"BeforeWriteAtServer","8f42e083-be92-4102-b1f0-fa58452c1a63":"BeforeWriteAtServer","c1bc0d3e-d35e-4207-a06b-ece68ed25314":"OnWriteAtServer","e73d6384-49d2-4885-a752-a674d6ff7742":"FillCheckProcessingAtServer","9cc34712-da5f-4faa-a653-343d2085fbe8":"BeforeWrite","8a5894c9-d2ff-4c1d-b433-89cc352bbfbc":"BeforeWrite","0bf5cb1e-85d7-4344-8e8e-e8e131006339":"ValueChoice","e773807c-0c0c-4689-a093-231ddcd6409f":"BeforeLoadDataFromSettingsAtServer","5426e344-5740-4f23-99c1-99179a200dc5":"ExternalEvent","1952a54f-35ad-4928-902f-df212ab38ca3":"OnSaveDataInSettingsAtServer","52dbb775-1631-4fd5-8c55-1615b5881dac":"BeforeClose","9f2e5ddb-3492-4f5d-8f0d-416b8d1d5c5b":"OnCreateAtServer","fe115cc8-9e33-4684-a166-bd5136fe7a9f":"OnChange","7c39b7bc-db0f-4410-9d98-8e5b7896995e":"BeforeExpand","3ccc650e-f631-4cae-8e33-3eaac610b5f9":"OnOpen","1282f000-23b6-4887-87f4-9e8e79db3d32":"Selection","3699f6a3-9a2a-4c82-a775-6ff4824a08ca":"NotificationProcessing","60edb81d-887b-478e-94ee-7fef2b13393d":"OnActivateRow","178a97c4-0ffe-4fcc-93e6-505369939da5":"AutoComplete","1960479b-4d89-4eba-8b39-0aa802020558":"StartChoice","b50dc41b-c15a-4ebe-a17f-d01e51c47de6":"Clearing","11707a99-4eb9-4373-bc8c-84891483a034":"Click","2391e7b8-7235-45d7-ab7e-6ff3dc086396":"BeforeAddRow","0d8cf5b0-55eb-4d1e-960a-22c160210945":"ValueChoice","0d644ff6-443b-4390-86fa-7f9105e42711":"DragCheck","2ccfdec5-583d-4eca-8319-e55de492665a":"BeforeDeleteRow","8ad48496-8d0b-4f6c-ae48-99d95227884b":"Drag","526c501f-ed3f-4db4-8731-fd0324707501":"OnCurrentPageChange","6d4d6747-a823-4f61-ab31-a426572f2c6c":"DragStart","b3c10170-c5ff-4cba-b537-679e1c872b45":"OnStartEdit","eba5f295-c611-4dd9-84b5-22911ad60c53":"Click","de65638d-a806-4a76-bc10-f62bbc86e0e7":"AfterDeleteRow","ab930362-ff94-4dcb-ad16-188805d23e3c":"BeforeRowChange","97365900-eadf-4dfd-a9aa-fbb9ecabd079":"OnGetDataAtServer","f72043b8-2d79-414e-bc4e-3972fe9dbca1":"ChoiceProcessing","ca21cd18-35b2-4281-b5c8-016ecc8da8ac":"OnClose","da8dfb86-c5d1-4e35-a8a4-01b167a60ad3":"OnClick","9874537f-454c-40ae-83e9-3b9cefbc6d08":"Click","ac5a9c5a-5f1d-4fc5-b88c-a187038c16d1":"Opening","1d632984-de3c-4b4b-ad9f-d69682a10182":"ChoiceProcessing","996b8c30-7a89-4973-8d56-2c9ce2976695":"Click","01d80ddd-dce5-4db3-beb5-f63c97cb05b9":"OnEditEnd","8bfdb5eb-62dc-4851-8a2c-e983526356bf":"ChoiceProcessing","aeba313d-c467-44b3-b4a2-956340932c8f":"Creating","b3b65989-73ac-4db3-b6cb-398cb41a062f":"StartListChoice","d710ea07-5c96-4c43-ab6e-e138d3653780":"URLProcessing","509eca20-d6e4-4fef-a0f8-3a6b44c64178":"URLProcessing","79cea13e-f6fb-4483-905d-713326405771":"OnLoadDataFromSettingsAtServer","14256303-d2b7-4a58-bfab-e77493d10a59":"EditTextChange","70636369-514c-4662-977e-1c3976c9756c":"Tuning","c331eb1b-d32b-4533-844c-1276600b64e3":"TextEditEnd","f228b12f-d892-4925-b338-695617357b32":"OnActivateCell","2988b2a5-c887-4928-94ae-5d0c9c31e999":"DetailProcessing","2042ec93-3108-4190-b767-ec6c10dd9ff4":"OnActivate","c41e7b98-098c-433e-8ac3-56ec2a2c49e2":"BeforeLoadUserSettingsAtServer","e91128e6-621d-4dc8-b12e-bd65aeb37e2d":"OnUpdateUserSettingSetAtServer","e0cd9bdf-88fa-428c-9f1f-86f7f73b11e2":"URLProcessing","4d88756d-bad4-4fde-92e1-c1f1402ac6b2":"BeforeEditEnd","22287505-97d8-4258-a318-209e2493f7eb":"Selection","ce67decf-16b8-4d61-b347-4e6a063580dc":"NewWriteProcessing","d817bccf-504e-4133-a79a-dd16e3a4df73":"OnUpdateUserSettingSetAtServer","a7a9dc42-29b6-4c5b-8980-6d0b87149bdd":"BeforeCollapse","6e973761-8683-47fa-a609-4e230950294d":"OnActivateField","6b3175a5-c143-4179-a670-ef231dc0a688":"OnReopen","7b15b3db-1cd0-4e1d-a74b-2c972c9e2226":"OnLoadUserSettingsAtServer","961ee7c6-0327-422b-adcb-97a90c46753d":"OnSaveUserSettingsAtServer","0b8dc702-d001-4637-a215-9f35613e096c":"AdditionalDetailProcessing","8724b8d4-140d-4357-8ac9-46e29ba7b168":"DetailProcessing","1dd89674-8b50-4240-9899-e3426b79cb02":"BeforeLoadVariantAtServer","40925042-2517-455b-a600-d68282829334":"BeforeLoadUserSettingsAtServer","499bb7af-6262-4de4-819f-ef264d1a20ec":"OnSaveVariantAtServer","87ce636e-9de6-4e42-9395-f0f189d08397":"OnLoadVariantAtServer","d6b86f20-722b-4fe6-83fa-85c6aa4c1fe5":"OnMainServerAvailabilityChange","b7646583-04d3-4905-8f04-8985914bd1b7":"BeforeWrite","cb286ab3-3a1c-40d2-a232-6e64f624ccec":"DragEnd","336b3ee5-d67f-4651-b098-e2c53f8317e2":"OnLoadUserSettingsAtServer","a73dae96-734d-42e4-8ae7-b70249ecd233":"OnSaveUserSettingsAtServer","44498116-1641-4bfa-ae33-86e53c205797":"URLListGetProcessing","3b644f4f-055f-4808-bdc6-a50ce895e4d9":"NewWriteProcessing","3c3da18f-fc18-4f77-8c2d-96c25bec40a5":"Selection","411a4578-276c-4f4a-b56a-b3b01181c997":"OnChangeAreaContent"};
+var EXTRA_EVENTS = {"ea0a9886-1607-44fe-a446-2cc57548f57d":"BeforeExecute","2c8ad9e0-53f0-406d-9c8b-460f6cb6fd74":"BeforeCreate","5e6c8466-44d0-4fd0-8d87-ac749c16ff60":"OnCurrentRepresentationPeriodChange","68fc3ed6-a517-4843-a7a4-473cf4e27209":"OnEditEnd","6f758c30-b414-4949-a236-584bccb0102a":"BeforeDelete","82f5f464-5aa5-4efc-9813-51432c74ff8e":"BeforeStartEdit","b56fa930-855b-4e67-a87c-8ea917d1dfab":"BeforeStartQuickEdit","b6aaed5c-8a5a-4a03-bd5b-1f14d0f099ec":"Selection","be7d3bef-f900-44da-a5e9-88da3c0a9a8a":"OnActivate","c676f87f-6c33-4dba-aad8-0526726d1bcf":"OnHover","674956b3-e469-4fdc-acf5-24ebf88cf7ab":"URLGetProcessing","147fd867-8f22-4463-939d-4b48c5860c89":"OnSelectedRowsSetChange","b98da5a8-349c-4159-a6a8-17a34ceb10ec":"OnChangeDisplaySettings","93dfba16-26db-46f8-acb5-4f92f50c855f":"NavigationProcessing","53325f0c-b112-4c44-ab12-5d1ee0b1f07b":"DocumentComplete","047d4d09-961c-4bdc-8519-eef10674c35b":"AfterWrite","213d1900-dcad-4616-9f20-3f077156a40f":"AfterWriteAtServer","390d5e4b-e732-4c88-8748-9e211a416984":"OnReadAtServer","bf0ac0e1-bcbb-4dfe-8fc4-0b1923b461a6":"BeforeWriteAtServer","8f42e083-be92-4102-b1f0-fa58452c1a63":"BeforeWriteAtServer","c1bc0d3e-d35e-4207-a06b-ece68ed25314":"OnWriteAtServer","e73d6384-49d2-4885-a752-a674d6ff7742":"FillCheckProcessingAtServer","9cc34712-da5f-4faa-a653-343d2085fbe8":"BeforeWrite","8a5894c9-d2ff-4c1d-b433-89cc352bbfbc":"BeforeWrite","0bf5cb1e-85d7-4344-8e8e-e8e131006339":"ValueChoice","e773807c-0c0c-4689-a093-231ddcd6409f":"BeforeLoadDataFromSettingsAtServer","5426e344-5740-4f23-99c1-99179a200dc5":"ExternalEvent","1952a54f-35ad-4928-902f-df212ab38ca3":"OnSaveDataInSettingsAtServer","52dbb775-1631-4fd5-8c55-1615b5881dac":"BeforeClose","9f2e5ddb-3492-4f5d-8f0d-416b8d1d5c5b":"OnCreateAtServer","fe115cc8-9e33-4684-a166-bd5136fe7a9f":"OnChange","7c39b7bc-db0f-4410-9d98-8e5b7896995e":"BeforeExpand","3ccc650e-f631-4cae-8e33-3eaac610b5f9":"OnOpen","1282f000-23b6-4887-87f4-9e8e79db3d32":"Selection","3699f6a3-9a2a-4c82-a775-6ff4824a08ca":"NotificationProcessing","60edb81d-887b-478e-94ee-7fef2b13393d":"OnActivateRow","178a97c4-0ffe-4fcc-93e6-505369939da5":"AutoComplete","1960479b-4d89-4eba-8b39-0aa802020558":"StartChoice","b50dc41b-c15a-4ebe-a17f-d01e51c47de6":"Clearing","11707a99-4eb9-4373-bc8c-84891483a034":"Click","2391e7b8-7235-45d7-ab7e-6ff3dc086396":"BeforeAddRow","0d8cf5b0-55eb-4d1e-960a-22c160210945":"ValueChoice","0d644ff6-443b-4390-86fa-7f9105e42711":"DragCheck","2ccfdec5-583d-4eca-8319-e55de492665a":"BeforeDeleteRow","8ad48496-8d0b-4f6c-ae48-99d95227884b":"Drag","526c501f-ed3f-4db4-8731-fd0324707501":"OnCurrentPageChange","6d4d6747-a823-4f61-ab31-a426572f2c6c":"DragStart","b3c10170-c5ff-4cba-b537-679e1c872b45":"OnStartEdit","eba5f295-c611-4dd9-84b5-22911ad60c53":"Click","de65638d-a806-4a76-bc10-f62bbc86e0e7":"AfterDeleteRow","ab930362-ff94-4dcb-ad16-188805d23e3c":"BeforeRowChange","97365900-eadf-4dfd-a9aa-fbb9ecabd079":"OnGetDataAtServer","f72043b8-2d79-414e-bc4e-3972fe9dbca1":"ChoiceProcessing","ca21cd18-35b2-4281-b5c8-016ecc8da8ac":"OnClose","da8dfb86-c5d1-4e35-a8a4-01b167a60ad3":"OnClick","9874537f-454c-40ae-83e9-3b9cefbc6d08":"Click","ac5a9c5a-5f1d-4fc5-b88c-a187038c16d1":"Opening","1d632984-de3c-4b4b-ad9f-d69682a10182":"ChoiceProcessing","996b8c30-7a89-4973-8d56-2c9ce2976695":"Click","01d80ddd-dce5-4db3-beb5-f63c97cb05b9":"OnEditEnd","8bfdb5eb-62dc-4851-8a2c-e983526356bf":"ChoiceProcessing","aeba313d-c467-44b3-b4a2-956340932c8f":"Creating","b3b65989-73ac-4db3-b6cb-398cb41a062f":"StartListChoice","d710ea07-5c96-4c43-ab6e-e138d3653780":"URLProcessing","509eca20-d6e4-4fef-a0f8-3a6b44c64178":"URLProcessing","79cea13e-f6fb-4483-905d-713326405771":"OnLoadDataFromSettingsAtServer","14256303-d2b7-4a58-bfab-e77493d10a59":"EditTextChange","70636369-514c-4662-977e-1c3976c9756c":"Tuning","c331eb1b-d32b-4533-844c-1276600b64e3":"TextEditEnd","f228b12f-d892-4925-b338-695617357b32":"OnActivateCell","2988b2a5-c887-4928-94ae-5d0c9c31e999":"DetailProcessing","2042ec93-3108-4190-b767-ec6c10dd9ff4":"OnActivate","c41e7b98-098c-433e-8ac3-56ec2a2c49e2":"BeforeLoadUserSettingsAtServer","e91128e6-621d-4dc8-b12e-bd65aeb37e2d":"OnUpdateUserSettingSetAtServer","e0cd9bdf-88fa-428c-9f1f-86f7f73b11e2":"URLProcessing","4d88756d-bad4-4fde-92e1-c1f1402ac6b2":"BeforeEditEnd","22287505-97d8-4258-a318-209e2493f7eb":"Selection","ce67decf-16b8-4d61-b347-4e6a063580dc":"NewWriteProcessing","d817bccf-504e-4133-a79a-dd16e3a4df73":"OnUpdateUserSettingSetAtServer","a7a9dc42-29b6-4c5b-8980-6d0b87149bdd":"BeforeCollapse","6e973761-8683-47fa-a609-4e230950294d":"OnActivateField","6b3175a5-c143-4179-a670-ef231dc0a688":"OnReopen","7b15b3db-1cd0-4e1d-a74b-2c972c9e2226":"OnLoadUserSettingsAtServer","961ee7c6-0327-422b-adcb-97a90c46753d":"OnSaveUserSettingsAtServer","0b8dc702-d001-4637-a215-9f35613e096c":"AdditionalDetailProcessing","8724b8d4-140d-4357-8ac9-46e29ba7b168":"DetailProcessing","1dd89674-8b50-4240-9899-e3426b79cb02":"BeforeLoadVariantAtServer","40925042-2517-455b-a600-d68282829334":"BeforeLoadUserSettingsAtServer","499bb7af-6262-4de4-819f-ef264d1a20ec":"OnSaveVariantAtServer","87ce636e-9de6-4e42-9395-f0f189d08397":"OnLoadVariantAtServer","d6b86f20-722b-4fe6-83fa-85c6aa4c1fe5":"OnMainServerAvailabilityChange","b7646583-04d3-4905-8f04-8985914bd1b7":"BeforeWrite","cb286ab3-3a1c-40d2-a232-6e64f624ccec":"DragEnd","336b3ee5-d67f-4651-b098-e2c53f8317e2":"OnLoadUserSettingsAtServer","a73dae96-734d-42e4-8ae7-b70249ecd233":"OnSaveUserSettingsAtServer","44498116-1641-4bfa-ae33-86e53c205797":"URLListGetProcessing","3b644f4f-055f-4808-bdc6-a50ce895e4d9":"NewWriteProcessing","3c3da18f-fc18-4f77-8c2d-96c25bec40a5":"Selection","411a4578-276c-4f4a-b56a-b3b01181c997":"OnChangeAreaContent"};
 EXTRA_EVENTS['49ede602-af78-4a50-b821-ec81f6778f2d'] = 'MultipleValuesDelete';
 EXTRA_EVENTS['9d59f117-9183-4044-be98-829c9cd48754'] = 'MultipleValuesAdd';
 EXTRA_EVENTS['e6e68c5f-dc83-43c1-b6ca-438be00b77c1'] = 'MultipleValueOpening';
@@ -4760,6 +4893,7 @@ function eventsXml(ctx, w, tag, c, unknownList) {
         if (!NAMES.events[e[0]] && name && used[name] && used[name] !== e[0]) name = e[0];
         if (name && !used[name]) used[name] = e[0];
         if (tag === 'CalendarField' && e[0] === '2feb1ee9-b750-4352-bb4c-67ba1c608dc6') name = 'Selection';
+        if (tag === 'PeriodField' && e[0] === '7bba3e4c-1246-4200-81e4-9721946b5c13') name = 'Selection';
         /* a chart field's activation (Бух3: КлассификацияВыручкиПоОКВЭД; no reference keeps the id) */
         if (tag === 'ChartField' && e[0] === '97b47b15-7987-4fb4-915f-3ed53d69adfa') name = 'OnActivate';
         if (tag === 'GraphicalSchemaField' && e[0] === '83c14f85-ab1f-4c77-bd3b-81970b72543b') name = 'OnActivate';
@@ -4898,7 +5032,7 @@ var DISPLAY_IMPORTANCE = { 1: 'VeryHigh', 2: 'High', 3: 'Usual', 4: 'Low', 5: 'V
 var GROUP_TITLE_85 = { 'Page 22': 23, 'UsualGroup 38': 41, 'ColumnGroup 5': 15 };
 var DISPLAY_IMPORTANCE_AT = { 'UsualGroup 22': 28, 'ColumnGroup 22': 28, 'Popup 22': 28, 'CommandBar 22': 28,
     'AutoCommandBar 22': 28, 'Pages 22': 28, 'ContextMenu 22': 28, 'LabelDecoration 12': 32, 'PictureDecoration 12': 32, 'ExtendedTooltip 12': 32, 'Table 73': 90, 'Table 55': 90,
-    'Button 30': 47, 'Button 31': 47, 'Button 34': 47 };
+    'Button 29': 47, 'Button 30': 47, 'Button 31': 47, 'Button 34': 47 };
 function displayImportanceIndex(tag, raw) {
     if (/Field$/.test(tag) && (raw[0] === '34' || raw[0] === '35' || raw[0] === '37' || raw[0] === '48') && raw.length > 53) return 53;
     if (tag === 'SearchControlAddition' || tag === 'SearchStringAddition' || tag === 'ViewStatusAddition') {
@@ -4964,8 +5098,9 @@ function companion(ctx, w, tag, rec, owner) {
         var source = sourceId === null ? owner : ctx.items[sourceId] || sourceId + ':' + ITEM;
         w.open('AdditionSource'); w.leaf('Item', source); w.leaf('Type', ADDITION_TYPE[c[5]]); w.close('AdditionSource');
     };
+    if (SHORTCUT_AT[tag] !== undefined) done.Shortcut = function () { var sc = shortcutText(ctx, c[SHORTCUT_AT[tag]], c[0] === '12'); if (sc !== null) w.leaf('Shortcut', sc); };
     if (k.userVisible) done.UserVisible = function () { userVisible(ctx, w, k.userVisible); };
-    if (c[0] === '12' || k.c[0] === '10') done.Title = function () { decorationTitle(w, k.c[0] === '10' ? k.c : c); };
+    if (c[0] === '12' || /^(?:8|10)$/.test(k.c[0])) done.Title = function () { decorationTitle(w, /^(?:8|10)$/.test(k.c[0]) ? k.c : c); };
     done.Events = function () { eventsXml(ctx, w, tag, tag === 'ExtendedTooltip' && k.c[0] === '10' ? k.c : c); };
     emitProps(ctx, w, tag, c, done);
     if (w.lines.length === mark) { w.lines.length = before; w.d--; w.empty(tag, attrs); return; }
@@ -5302,7 +5437,7 @@ function formBody(tree, opts, w, inBase) {
             var scopedAliases = objectMain ? formCommandAliases({ mainType: commandType[0] }, false) :
                 listKind && formCommandAliases({ mainType: 'cfg:DynamicList', mainAttr: mainAttr.id, listMainKinds: new Map([[mainAttr.id, listKind]]) }, false);
             var names = l.slice(1).map(function (u) {
-                if ((processorObject || listKind === 'InformationRegister') && u === '6c7f55f6-9e97-48f6-8a72-002fa0f64dce' ||
+                if ((processorObject || listKind === 'InformationRegister' || ctx.opts.platformExport && !objectMain && !listKind) && u === '6c7f55f6-9e97-48f6-8a72-002fa0f64dce' ||
                     processorObject && u === '5b7d1639-fd3d-4279-a1ff-78c4a10bca57') return null;
                 var name = (taskCommands && TASK_FORM_COMMANDS[u]) || NAMES.commands[u] || EXTRA_COMMANDS[u] || LEARNED_COMMANDS[u] || TABLE_COMMANDS[u];
                 // A data processor's main object has no persistent record commands.
@@ -5372,6 +5507,11 @@ function formBody(tree, opts, w, inBase) {
     if (ctx.opts.v85 && k.c[0] === '59') done.ShowTitle = function () {
         if (k.c[57] === '0' || k.c[57] === '1') w.leaf('ShowTitle', k.c[57] === '1' ? 'true' : 'false');
     };
+    // Cell 53 is the shown bar of 8.5 (0 no, 1 yes, 2 not set), the platform takes the place of the bar from cell 17 only with 1.
+    if (ctx.opts.v85 && k.c[0] === '59' && /^[012]$/.test(k.c[53])) {
+        done.ShowCommandBar = function () { if (k.c[53] !== '2') w.leaf('ShowCommandBar', k.c[53] === '1' ? 'true' : 'false'); };
+        done.CommandBarLocation = function () { if (k.c[53] !== '2') w.leaf('CommandBarLocation', k.c[53] === '0' ? 'None' : k.c[17] === '3' ? 'Bottom' : 'Top'); };
+    }
     emitProps(ctx, w, 'Form', c, done, formProps);
     if (ctx.rowActionPanels) {
         (ctx.unresolvedListGroups || []).forEach(function (ref) {
@@ -5434,10 +5574,70 @@ function tableDataSources(tree) {
     })(tree[1]);
     return sources;
 }
+/* The records of 8.2.13 and earlier are beginnings of the next versions' records: the same cells in the same places without the last ones
+ * (ibcmd 8.3.27, 1500 records). They are completed with the cells' usual values (an early button or decoration is not skipped on input: 286 of 286) and go on as the first version the rules know:
+ * class → version → [version of the result, cells of the old record, the missing cells]. */
+var EMPTY_PATTERN = [{ s: 'Pattern' }];
+var SHORT_RECORDS = {
+    '77ffcc29': {
+        27: ['30', 43, [EMPTY_PATTERN, EMPTY_PATTERN, { s: '' }, { s: '' }, ['0'], '0']],
+        /* the block of an input field in it has 43 cells */
+        28: ['30', 47, [['0'], '0'], { at: 39, version: '25', length: 43 }],
+        /* the first builds of 8.5 (PayDesk 1.1.4: 1200 fields, 109 tables and 251 forms beside the current ones of the same file) */
+        /* the appended cells say how a cell's hyperlink shows: one set in such a form is always shown */
+        47: ['48', 69, function (cells) { return cells[22] === '1' ? ['1', '1'] : ['0', '0']; }]
+    },
+    '143c00f7': {
+        37: ['42', 64, [EMPTY_PATTERN, { s: '' }, { s: '' }, '0', '2']],
+        38: ['42', 67, ['0', '2']],
+        40: ['42', 68, ['2']],
+        70: ['73', 112, ['0', '0', '0', '0', '0']]
+    },
+    'a9f3b1ac': {
+        17: ['19', 27, [EMPTY_PATTERN, { s: '' }, '0']],
+        18: ['19', 29, ['0']]
+    },
+    '3d3cb80c': { 4: ['5', 21, ['0']] }
+};
+/* a form of the first builds of 8.5 is the current one without its last cells */
+function completeForm(tree) {
+    var form = Array.isArray(tree) && tree[1], out = tree;
+    if (Array.isArray(form) && form[0] === '55' && canonForm(form).c.length === 55) {
+        out = tree.slice();
+        // The title of such a form is hidden by cell 40 alone, the commands of the mobile bar are in a list of the form's version.
+        out[1] = form.map(function (cell) { return Array.isArray(cell) && cell[0] === '55' && /^\d+$/.test(cell[1]) && cell.length === 2 + 2 * cell[1] ? ['59'].concat(cell.slice(1)) : cell; })
+            .concat(['0', '0', canonForm(form).c[40] === '0' ? '0' : '2', '0']);
+        out[1][0] = '59';
+    }
+    if (Array.isArray(tree) && Array.isArray(tree[9])) {
+        var base = completeForm(tree[9]);
+        if (base !== tree[9]) { if (out === tree) out = tree.slice(); out[9] = base; }
+    }
+    return out;
+}
+/* a copy of the tree with the short records completed; the tree itself when it has none */
+function completeRecords(node) {
+    if (!Array.isArray(node)) return node;
+    var out = null;
+    for (var i = 0; i < node.length; i++) {
+        var old = node[i], now = completeRecords(old);
+        if (i > 0 && isRec(now) && classOf(node[i - 1]) !== undefined) {
+            var short = SHORT_RECORDS[node[i - 1].slice(0, 8)]?.[now[0]];
+            var cells = short && canonOf(now).c, inner = short && short[3], block = inner && cells[inner.at];
+            var known = !inner || !Array.isArray(block) || block[0] !== inner.version || block.length === inner.length;
+            if (short && known && cells.length === short[1]) {
+                now = now.concat(typeof short[2] === 'function' ? short[2](cells) : short[2]);
+                now[0] = short[0];
+            }
+        }
+        if (now !== old) (out = out || node.slice())[i] = now;
+    }
+    return out || node;
+}
 function formXml(tree, opts) {
     var outer = CANON;
     CANON = new WeakMap();
-    try { return formXmlOf(tree, opts); } finally { CANON = outer; }
+    try { return formXmlOf(completeForm(completeRecords(tree)), opts); } finally { CANON = outer; }
 }
 function formXmlOf(tree, opts) {
     plainForm = !!(opts && opts.plain);
@@ -5551,6 +5751,7 @@ function pictureExt(bytes) {
     if (h(0) === 0x42 && h(1) === 0x4d) return 'bmp';
     if (h(0) === 0 && h(1) === 0 && h(2) === 1 && h(3) === 0) return 'ico';
     if (h(0) === 0x50 && h(1) === 0x4b) return 'zip';
+    if (h(0) === 0x49 && h(1) === 0x49 && h(2) === 0x2a && h(3) === 0 || h(0) === 0x4d && h(1) === 0x4d && h(2) === 0 && h(3) === 0x2a) return 'tif';
     var head = '';
     for (var i = 0; i < Math.min(b.length, 200); i++) head += String.fromCharCode(b[i]);
     if (/<svg/.test(head) || (/<\?xml/.test(head) && /svg/.test(head))) return 'svg';
@@ -5563,25 +5764,26 @@ Object.keys(STD_PICTURE_UUID_85).forEach(function (k) { if (!STD_PICTURE_UUID[k]
 /* the rest of the platform picture library (БиблиотекаКартинок of 8.3.27; ids from scratch command pictures imported and saved by ibcmd, artifacts/own-cf/stdpic.mjs; 8.5 the same) */
 var STD_PICTURE_UUID_PLATFORM = {"a24cff7f-a1a5-4403-af82-a7b31852cde9":"BusinessProcessObject","80837aab-ad67-4811-9d83-88344439c721":"CalculationType","3a32aa35-c679-4c5b-91bd-72ae038e5bb4":"ExternalDataSource","32b63e58-c1fa-4f59-b874-bf4a077f816e":"ExternalDataSourceCubeDimensionTable","5b612c21-e223-4997-9e61-86f7a67ec945":"ExternalDataSourceTable","66c18df5-d7a6-465e-92b5-bcc6c1032504":"CollaborationSystemExternalUser","a0b879df-db58-4cba-b76e-9bbc4391f3d9":"DataCompositionSelectionDisabled","-100":"Select","38a5a658-ec2b-4ddf-8088-c6d2169d3181":"ChooseTopLevel","-1400":"ChooseType","2209b937-6f41-4153-b1ac-ef7e170ad3a7":"DocumentObject","b9e2dae2-b205-4442-aee5-802cd82f5199":"TaskObject","-12":"GrayedAll","a119150f-6c0c-4a94-97b0-5f08d7ebd6f5":"HierarchicalView","b9cb1339-815d-4e11-84d3-aebfa5a58459":"Zoom","e8a49985-fef7-45a9-b6bb-ddd2b9028172":"DataHistory","d08abfb8-44b6-4b0f-bad2-e235c6a718c3":"MessageHistory","dfcd2d21-24ea-4b27-ab9a-6bf754577536":"FunctionMenuCommand","c5501b77-0070-46e3-8ebd-f04a61eb9a73":"QueryWizardNestedQuery","64ca52ee-f1a3-468f-8055-311935077515":"QueryWizardTempTable","49369551-39dc-4adb-8795-5ab619c6c2bd":"QueryWizardTempTablesGroup","a9481ba4-dc85-4112-9c50-f9f340a61298":"QueryWizardReplaceTable","6b322d7c-3fa2-437d-b311-fd70c4c7ed46":"QueryWizardTempTableDescription","270de5f0-f2df-4845-9fde-30b1ec486217":"QueryWizardShowChangesTables","7604cff7-5cc6-4f88-8d16-504f01b92a3c":"QueryWizardCreateTempTableDescription","-700":"Magnifier","4eb938cb-7d69-4f3d-ac17-1f20f1212d49":"FindByNumber","e7f605f9-53d4-4e07-b56a-4715dc3a3e50":"StartVideoconference","a55455d6-be06-4da3-9a4f-62fbefd1aded":"DontDisturb","517ed1af-55eb-42da-a1d4-a9960ef7c1f3":"DontNotify","9c7f3c8c-a4b4-4a0a-84c8-d60d9feeca16":"NewConversation","6a248caf-0a7b-46ad-a595-74890ea202f7":"Conversations","3bf7bd14-2232-4f53-b3b3-59a8c683f9b0":"OpenFromStandaloneServer","b4ea245b-70ce-4777-a321-c7eb09839643":"OpenFromMainServer","e0ad5543-df7f-423c-8f59-8caf200cca0a":"AppearanceDashYellow","26abd244-8dd5-417e-aed0-247a573394ca":"AppearanceStarHalfFilled","f8d11b3a-a72b-4ee3-ad44-d401472e4b7c":"AppearanceStarEmpty","7026a8e6-f973-4fab-88f3-1047734d787f":"AppearanceBoxesOneFilled","8c18ce73-0840-4f64-b76c-89d2356b1a41":"AppearanceBoxesThreeFilled","dc9b46a9-905b-4baa-9e53-4d824e291a5b":"AppearanceCircleTwoFourthFilled","fc058833-e57f-4f93-ba7a-803992a65c3e":"AppearanceCircleOneFourthFilled","08a03482-420e-4faa-af9d-e0138c53bfff":"AppearanceCircleThreeFourthFilled","cf10e497-9779-44a7-82d8-811b88193215":"AppearanceCircleBlack","a5d108f7-17d6-42dc-a789-45d71fb50ecd":"AppearanceUpArrowGray","0880808c-5146-42b2-87a3-e5a9693ad256":"AppearanceDownArrowRed","e3b29b1d-4694-4f56-8d55-922f83afed7a":"AppearanceDownArrowGray","697e00c5-4a1d-4367-90e8-ddb734069ad5":"AppearanceRightArrowYellow","09547c21-3f15-4a6d-ba87-e5f289dc1a6d":"AppearanceUpInclineArrowYellow","0a688f53-2f13-4833-b340-c604cb1d3eb1":"AppearanceUpInclineArrowGreen","ce1c3d6b-7825-4cac-a58c-58bac18cefc9":"AppearanceDownInclineArrowYellow","80a31eac-8df6-49c0-ba84-b53c4631d09f":"AppearanceDownInclineArrowRed","8da615a0-65a5-4511-a8d4-00dc156478fb":"AppearanceUpTriangleGreen","7a2a6f5c-7677-45e1-a2d3-ce2444d99a63":"AppearanceDownTriangleRed","16e4a14a-f38b-453d-908a-41fb9479c3f6":"AppearanceFlagYellow","bbd37b6b-2742-48f3-9efa-d7c245f125b0":"AppearanceFlagGreen","-200":"Clear","1522a72e-11d1-41e3-ba0e-e0780c4ba543":"DataCompositionOutputParametersDisabled","c8a269ff-5b6d-4f42-9fa6-369d7b492aa7":"Rename","3b2a508b-f36e-4e0b-9dc0-70b2b56276a9":"GotoURL","-3":"MoveUp","-8":"MoveLeft","-4":"MoveDown","-9":"MoveRight","80d1a756-13a8-4281-86cc-eaaf84da4cf9":"Enum","-13":"Print","b58ea40e-819b-4d07-bd9f-5fbf42e01f55":"ChartOfCalculationTypes","64400154-ca4c-4a05-8028-83434fda5bef":"ChartOfCalculationTypesObject","2bfafd1e-6d07-4609-8010-6c1c605cefd2":"ChartOfCharacteristicTypes","45921467-71f2-4176-97e8-7df1d31d9e87":"ChartOfCharacteristicTypesObject","743cc773-12e6-4ee6-9c57-5f5800bac427":"ExchangePlanObject","6d4277ee-b29b-4790-8c3c-c4f868311c96":"ChartOfAccountsObject","-1":"InputFieldSelect","-14":"InputFieldChooseType","-5":"InputFieldCalendar","-6":"InputFieldCalculator","-7":"InputFieldOpen","-2":"InputFieldClear","f16ab927-3ac6-4cdd-bcf1-d8acf005a255":"UserWithoutNecessaryProperties","05b8ccd1-f644-4e2e-87de-9683410c7038":"CollaborationSystemIntegrationUser","afbaed82-4b8e-4970-8ac6-97a3bff796d3":"DataCompositionGroupFieldsDisabled","c8923bc1-6ea9-456b-829f-3f979dc98420":"DataCompositionOrderDisabled","683fc04f-e189-49b7-92a9-f835c36f5fb2":"ViewByOwner","20175a6d-7510-46a8-9077-75a5d0d97802":"AccountingRegister","4128e6b6-e4ef-48d4-a523-99dc6b613054":"InformationRegisterRecord","79bf535f-2256-4ebb-bb8d-c26f3dd1a3de":"PivotChart","6ca1af75-2aa5-48a6-820d-efa0ccb8f4f1":"Today","0e2da390-5c04-46a2-a74b-1b7e13a40f2b":"HidePassword","-11":"UncheckAll","fafe4c1f-c265-4220-a0e1-8f82af26b72e":"SortList","d971ec77-85e4-4e8d-a20a-8b130eedeb29":"CatalogObject","bc61d1e7-2d40-4e93-8630-cce840bdcf99":"SpreadsheetShowComments","3646acb9-a91e-4163-bbe1-2006041cd65d":"SpreadsheetShowGrid","-16":"ZoomIn","-15":"ZoomOut","01743054-d102-4e7c-bf15-5ed7fd84441b":"LevelDown","-10":"CheckAll","a636287d-8d6f-4ef3-94bb-a8f986ab52bb":"FormattedString"};
 Object.keys(STD_PICTURE_UUID_PLATFORM).forEach(function (k) { if (!STD_PICTURE_UUID[k]) STD_PICTURE_UUID[k] = STD_PICTURE_UUID_PLATFORM[k]; });
+function zipEntry(picture, params) { if (params) picture.params = params; return picture; }
 /* noConfig: an external object in a base without its configuration; Designer drops a common picture there (Diadoc1C_UF_5_53_04) */
 function pictureValue(p, prop, b64bytes, noConfig) {
     if (!isPicture(p) || p[1] === '0') return null;
-    var lt = p[6] === '1';
+    var lt = p[6] === '1', params = p[0] === '4' && isStr(p[9]) && p[9].s;
     /* cells 4 and 5: the transparent pixel (-1 none) */
-    var px = /^\d+$/.test(String(p[4])) && /^\d+$/.test(String(p[5])) ? { x: String(p[4]), y: String(p[5]) } : null;
+    var px = /^-?\d+$/.test(String(p[4])) && /^-?\d+$/.test(String(p[5])) && (+p[4] >= 0 || +p[5] >= 0) ? { x: String(p[4]), y: String(p[5]) } : null;
     if (p[1] === '1') {
         var r = p[2];
-        if (r.length === 1 && r[0] === '0') return { ref: '0', transparent: lt, pixel: px };
+        if (r.length === 1 && r[0] === '0') return zipEntry({ ref: '0', transparent: lt, pixel: px }, params);
         var ref = r.length === 1 ? (STD_PICTURE_NUM[r[0]] || STD_PICTURE_UUID[r[0]] ? 'StdPicture.' + (STD_PICTURE_NUM[r[0]] || STD_PICTURE_UUID[r[0]]) : null) : (STD_PICTURE_UUID[r[1]] ? 'StdPicture.' + STD_PICTURE_UUID[r[1]] : '0:' + r[1]);
         if (noConfig && ref && ref.slice(0, 2) === '0:') return null;
-        return ref ? { ref: ref, transparent: lt, pixel: px } : null;
+        return ref ? zipEntry({ ref: ref, transparent: lt, pixel: px }, params) : null;
     }
     if (p[1] === '3') {
         var blob = null;
         (function find(x) { if (blob || !Array.isArray(x)) return; x.forEach(function (y) { if (y && y.b64 !== undefined) blob = y.b64; else find(y); }); })(p[7]);
         if (blob == null) return null;
         var data = b64bytes(blob), name = prop + '.' + pictureExt(data);
-        return { abs: name, file: { name: name, data: data }, transparent: lt, pixel: px };
+        return zipEntry({ abs: name, file: { name: name, data: data }, transparent: lt, pixel: px }, params);
     }
     return null;
 }
@@ -5590,6 +5792,7 @@ function pictureXml(w, v, tag) {
     if (v.ref) w.leaf('xr:Ref', v.ref); else w.leaf('xr:Abs', v.abs);
     w.leaf('xr:LoadTransparent', v.transparent ? 'true' : 'false');
     if (v.pixel) w.lines.push(w.tabs() + '<xr:TransparentPixel x="' + v.pixel.x + '" y="' + v.pixel.y + '"/>');
+    if (v.params) w.leaf('xr:ZipEntryParams', v.params);
     w.close(tag || 'Picture');
 }
 
@@ -5764,7 +5967,9 @@ function saveXml(ctx, w, r) {
     var v = r[9];
     if (!Array.isArray(v) || !(+v[1] > 0)) return;
     var name = isStr(r[3]) ? r[3].s : '', fields = [];
-    var report = /^cfg:ReportObject(?:\.([^.]+))?$/.exec(attrTypeName(ctx, { rec: r }));
+    // The object of any report (a common form's) has no name of its own in the configuration.
+    var anyReport = Array.isArray(r[5]) && JSON.stringify(r[5]).indexOf('"1dd6fdb9-553d-40d4-b2d1-c7fc31f497bb"') > 0 && r[5].length === 2;
+    var report = anyReport ? ['cfg:ReportObject'] : /^cfg:ReportObject(?:\.([^.]+))?$/.exec(attrTypeName(ctx, { rec: r }));
     for (var i = 0; i < +v[1]; i++) {
         var p = v[2 + i];
         if (!Array.isArray(p)) continue;
@@ -6088,8 +6293,11 @@ function listDataParameterSettings(lines, fields, noDcssch) {
     fields.forEach(function (block) {
         if (block[0] !== '\t<Parameter>') return;
         var start = block.indexOf('\t\t<' + prefix + 'valueType' + ns + '>');
-        if (start < 0 || !/^\t{3}<v8:Type>cfg:\w+Ref\.[^<]+<\/v8:Type>$/.test(block[start + 1]) ||
-            block[start + 2] !== '\t\t</' + prefix + 'valueType>' ||
+        // A hidden parameter of any type without a value is left out as well (УХ: ФормаПодбораЗаявок).
+        var untyped = start < 0 && block.includes('\t\t<' + prefix + 'value' + ns + ' xsi:nil="true"/>') &&
+            block.includes('\t\t<' + prefix + 'useRestriction' + ns + '>true</' + prefix + 'useRestriction>');
+        if (!untyped && (start < 0 || !/^\t{3}<v8:Type>cfg:\w+Ref\.[^<]+<\/v8:Type>$/.test(block[start + 1]) ||
+            block[start + 2] !== '\t\t</' + prefix + 'valueType>') ||
             block.includes('\t\t<' + prefix + 'valueListAllowed' + ns + '>true</' + prefix + 'valueListAllowed>')) return;
         var nameTag = '\t\t<' + prefix + 'name' + ns + '>';
         var name = block.find(function (line) { return line.startsWith(nameTag); });
@@ -6221,7 +6429,7 @@ function readChartStream(a, compatibility, preserveSpreadsheetDefaults) {
         if (v.xLabelsSwitch !== '0') return null;
         v.paletteKind = '0'; v.xLabelsOrientation = '0';
         v.labelsFont = null; v.transparentLabelsBkg = '1'; v.labelsBkgColor = AUTO40; v.labelsBorder = ['0', '0', '0', '1', '1']; v.labelsBorderColor = AUTO40;
-        v.titleIsInit = v.legendIsInit = version === 40 && !legacy ? '1' : '0';
+        v.titleIsInit = v.legendIsInit = !legacy ? '1' : '0';   // 22, 24 and 40 (РИТ, БЛМ)
         v.chartIsInit = v.titleIsInit;
         v.splineStrain = '95'; v.funnelNeckHeightPercent = '1e-1'; v.funnelNeckWidthPercent = '1e-1'; v.funnelGapSumPercent = '3e-2';
         v.multiStageLinkLine = ['4', '0', ['0'], '1', '1', '0', '', '0']; v.multiStageLinkColor = ['3', '0', ['0']];
@@ -6254,7 +6462,9 @@ function readChartStream(a, compatibility, preserveSpreadsheetDefaults) {
         v.rects = oldRects;
         v.legendPlacement = v.isShowLegend === '1' ? '5' : '6'; v.plotAreaPlacement = '1'; v.titleAreaPlacement = v.isShowTitle === '1' ? '1' : '8';
         if (!preserveSpreadsheetDefaults) {
-            v.paletteKind = '14';
+            // The first palette is a choice of its own and is written in full (РИТ, БЛМ: АктСверки).
+            if (v.paletteKind === '0') v.palette = ['0', '0', ['3', '4', ['0']], ['3', '4', ['0']], '0', '0'];
+            else v.paletteKind = '14';
             if (JSON.stringify(v.scaleColor) === '["3","0",["11119017"]]') v.scaleColor = ['3', '4', ['0']];
         }
         v.rebuildTime = String(+v.rebuildTime % 10000000);
@@ -6346,7 +6556,7 @@ function advanceChartIds(chart, capture) {
 }
 /* `as`: the element and the prefix of the chart's namespace; by default a form attribute's <Settings> (d4p1), a spreadsheet's drawing writes <object> (d3p1) */
 function chartSettingsXml(stream, w, gantt, as) {
-    if (!Array.isArray(stream) || !['75', '74', '73', '71', '65', '64', '54', '47', '40', '38', '24', '22'].includes(stream[0]) || !TX || !TX.colorText) return false;
+    if (!Array.isArray(stream) || !['75', '74', '73', '71', '70', '65', '64', '54', '47', '40', '38', '24', '22'].includes(stream[0]) || !TX || !TX.colorText) return false;
     // These spreadsheet charts keep their source range and style defaults in the older compatibility modes.
     var sheetCompatibility = as && as.spreadsheetCompatibility;
     var legacySpreadsheet = sheetCompatibility > 0 && sheetCompatibility <= 80308;
@@ -6394,7 +6604,7 @@ function chartSettingsXml(stream, w, gantt, as) {
     }
     var T = CHART_SCHEMA.types, E = CHART_SCHEMA.enums, ok = true, p = as && as.prefix || 'd4p1', root = as && as.tag || 'Settings';
     var earlyDrawing = p === 'd3p1' && (stream[0] === '22' || stream[0] === '24');
-    var localWindowsColors = earlyDrawing || (as && /^(83|85)$/.test(as.format) && stream[0] === '40' &&
+    var localWindowsColors = earlyDrawing || (as && /^(83|85)$/.test(as.format) && (stream[0] === '40' || stream[0] === '64') &&
         as.compatibility > 0 && as.compatibility < 80300);
     function num(x) { var n = Number(x); return isFinite(n) ? String(n) : String(x); }
     function tag(k) { return k.indexOf(':') < 0 ? p + ':' + k : k; }
@@ -6417,7 +6627,7 @@ function chartSettingsXml(stream, w, gantt, as) {
             } else leaf(k, ct || '');
             return;
         }
-        if (type === 'Font') { w.empty(tag(k), TX.fontText(x, as && as.names) || ' kind="AutoFont"'); return; }
+        if (type === 'Font') { w.empty(tag(k), TX.fontText(x, as && as.names, undefined, as && as.spreadsheetCompatibility) || ' kind="AutoFont"'); return; }
         if (type === 'LocalStringMapEntry') {
             if (!Array.isArray(x) || x[1] === '0') { w.empty(tag(k)); return; }
             w.open(tag(k));
@@ -6503,7 +6713,7 @@ function chartSettingsXml(stream, w, gantt, as) {
         var s = v[k];
         if (s === undefined) {
             /* version 40: the points' labels orientation is the only scale cell; its title area is the default one */
-            if (+stream[0] <= 47 && k === 'pointsScale' && v.xLabelsOrientation !== '2') {
+            if ((+stream[0] <= 47 || stream[0] === '54' && (legacySpreadsheet || v.paletteKind === '0')) && k === 'pointsScale' && v.xLabelsOrientation !== '2') {
                 var autoColor = JSON.parse(AUTO_COLOR);
                 w.open(tag(k));
                 scaleTitle([null, '4', null, null, JSON.parse(AUTO_FONT), autoColor, autoColor, null, ['3', '0', ['0'], '0', '1'], autoColor]);
@@ -6757,10 +6967,11 @@ function chartSettingsXml(stream, w, gantt, as) {
                 if (!Array.isArray(b)) return;
                 var plain = plainPalette(b);
                 if (b[1] === '14' && plain) {
-                    if (legacy && bands && mainWritten) w.empty(tag(e[0]));
+                    if (legacy && (bands && mainWritten || stream[0] === '73' || stream[0] === '64')) w.empty(tag(e[0]));   // 73: ИР, 64: УТ 11, ibcmd 8.5.4
                     return;
                 }
-                if (plain && ((legacy && bands && b[1] === '1') || (stream[0] === '71' && b[1] === v.paletteKind))) return;
+                // 64: only the usual palette of the mode 8.2 is known to be left out (УТ 11); another one is a choice of its own
+                if (plain && ((legacy && b[1] === '1' && (bands || stream[0] === '64' && v.paletteKind === '1')) || (stream[0] === '71' && b[1] === v.paletteKind))) return;
                 if (!/^\d+$/.test(b[5]) || b.length !== 6 + Number(b[5])) { ok = false; return; }
                 w.open(tag(e[0]));
                 if (b[1] !== '14') typed('colorPalette', 'PaletteKind', b[1]);
@@ -6925,7 +7136,30 @@ function ganttAttributeSettings(ctx, w, attribute, settings) {
     if (ctx.opts.version === '2.22') ctx.note(attribute[3].s + '.Settings: неподдерживаемая запись диаграммы Ганта');
     return false;
 }
+/* a chart of the 8.1 sheets, version 14: no background intervals and links; an item keeps its two colours in its own record */
+function ganttOfVersion14(g) {
+    if (g.length !== 23 || !Array.isArray(g[7]) || g[7][0] !== '3') return null;
+    var auto = ['3', '4', ['0']], undef = [{ s: 'U' }];
+    function item(block, points) {
+        var b = Array.isArray(block) && block[1], rec = Array.isArray(b) && b[0] === '2' && b.length === 7 && Array.isArray(b[4]) ? b[4][1] : null;
+        if (!Array.isArray(rec) || rec[0] !== '3' || rec.length !== 16 || b[4].length !== (points ? 2 : 5)) return null;
+        var value = ['8'].concat(rec.slice(1, 6), [undef, rec[9], undef, '0', '4294901761']);
+        var colours = ['0', rec[12], rec[13]];
+        return [points ? '1' : '0', ['3', b[1], b[2], b[3],
+            points ? ['2', value, ['3', '0', ['0'], { s: '' }, '-1', '-1', '1', '0'], ['6', '3', '0', '1']] : ['3', value],
+            ['0', '1', points ? ['0', colours, auto, auto] : ['0', colours, b[4][4]]], b[5], b[6]]];
+    }
+    var points = item(g[2], true), series = item(g[3], false);
+    if (!points || !series) return null;
+    var scale = g[7].map(function (level) {
+        return Array.isArray(level) && level[0] === '5' && level.length === 8 ? ['8'].concat(level.slice(1), [['0', ['1', '0', '0']], auto, auto, '1']) : level;
+    });
+    return ['17', g[1], points, series].concat(g.slice(4, 7), [scale], g.slice(8), [['3', ['0', ['1', '0', '0'], '0'], ['0', '0']], '0',
+        ['3', '0', ['5592405']], ['4', '0', ['0'], '1', '1', '0', '', '0']]);
+}
 function ganttXml(g, w, h, showDefaultEditStep) {
+    if (g[0] === '14') g = ganttOfVersion14(g);
+    if (!g) return false;
     var ok = true, same = function (x, s) { return JSON.stringify(x) === s; };
     function en(k, map, x) { var n = map[String(x)]; if (n === undefined) ok = false; h.leaf(k, n || ''); }
     function bool(k, x) { if (x !== '0' && x !== '1') ok = false; h.typed(k, 'EBoolean', x); }
@@ -6936,7 +7170,7 @@ function ganttXml(g, w, h, showDefaultEditStep) {
         var X = Array.isArray(b) && b[0] === (points ? '1' : '0') ? b[1] : null;
         if (!Array.isArray(X) || X[0] !== '3' || X[1] !== '0' || X[2] !== '1' || X[3] !== '0') { ok = false; return; }
         var val = X[4], rec = Array.isArray(val) && val[0] === (points ? '2' : '3') ? val[1] : null;
-        if (!Array.isArray(rec) || rec[0] !== '8' || !undef(rec[6]) || !undef(rec[8])) { ok = false; return; }
+        if (!Array.isArray(rec) || rec[0] !== '8' && !(rec[0] === '5' && rec.length === 11) || !undef(rec[6]) || !undef(rec[8])) { ok = false; return; }
         w.open(h.tag(name));
         h.typed('testMode', 'EBoolean', '0');
         w.open(h.tag('value'));
@@ -7144,6 +7378,19 @@ function requiredListFieldUnavailable(ctx, owner, props, field, secondary) {
     return !Object.hasOwn(selected, field) && Object.values(paths).some(function (path) { return path[1] === field; });
 }
 /* <Settings xsi:type="DynamicList">: the same filter, order and appearance cells in every list */
+/* the mode of 8.2 keeps a setting's presentation as a string: the one of the saved text in languages */
+function plainPresentations(lines) {
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+        var open = /^(\t*)<(dcsset:(?:userSettingPresentation|presentation)) xsi:type="v8:LocalStringType">$/.exec(lines[i]);
+        var text = open && /^\t*<v8:content>([^]*)<\/v8:content>$/.exec(lines[i + 3] || '');
+        if (text && /^\t*<v8:item>$/.test(lines[i + 1]) && lines[i + 5] === open[1] + '</' + open[2] + '>') {
+            out.push(open[1] + '<' + open[2] + ' xsi:type="xs:string">' + text[1] + '</' + open[2] + '>');
+            i += 5;
+        } else out.push(lines[i]);
+    }
+    return out;
+}
 function listSettingsXml(ctx, w, rec, afterAlways) {
     var p = listProps(rec), conf = !!ctx.opts.refName;
     var mt = p.MainTable, cat = p.MainTableCategory, manual = p.ManualQuery, dyn = p.DynamicalDataSelection;
@@ -7203,7 +7450,9 @@ function listSettingsXml(ctx, w, rec, afterAlways) {
                 detachedListField(rid) && detachedFormId(attribute)) {
                 recordDetachedFormField(ctx, own, ['require', attribute, always.length + detached.size, rid]);
                 detached.add(rid);
-            } else ctx.note('UseAlways: поле ' + rid);
+            }
+            // The platform leaves such a field out, but a query of a mode before 8.3 can still name it (УТ 11: one list).
+            else if (!ctx.opts.platformExport || own?.manual && own.mainTable && ctx.opts.compat > 0 && ctx.opts.compat < 80300) ctx.note('UseAlways: поле ' + rid);
         }
     }
     if (always.length) { always.sort(); w.open('UseAlways'); always.forEach(function (f) { w.leaf('Field', f); }); w.close('UseAlways'); }
@@ -7261,7 +7510,8 @@ function listSettingsXml(ctx, w, rec, afterAlways) {
                 });
             }
             var pd = new Array(w.d + 1).join('\t');
-            var writePartDefaults = root === 'Filter' ? legacyListDefaults || legacySettings && ctx.opts.ext === false :
+            // A list without the saved-settings flag keeps the filter's defaults in every mode, as its order does (ibcmd 8.5.4, 26 configurations).
+            var writePartDefaults = root === 'Filter' ? legacyListDefaults || ctx.opts.ext === false && (legacySettings || legacyImplicitSettings) :
                 root === 'Order' ? legacySettings || legacyListDefaults || legacyImplicitSettings :
                     root === 'ConditionalAppearance' && (legacySettings || legacyListDefaults || legacyImplicitSettings);
             if (writePartDefaults &&
@@ -7271,6 +7521,7 @@ function listSettingsXml(ctx, w, rec, afterAlways) {
                 lines = lines.slice(0, end).concat('\t<dcsset:viewMode>Normal</dcsset:viewMode>',
                     '\t<dcsset:userSettingID>' + id + '</dcsset:userSettingID>', lines[end]);
             }
+            if (oldMode82(ctx)) lines = plainPresentations(lines);
             lines.forEach(function (l) { w.lines.push(pd + l); });
             return;
         }
@@ -7407,6 +7658,7 @@ function formAttrRef(ctx, w, tag, v, number) {
     if (a) w.leaf(tag, a.name); else ctx.note('Form.' + tag + ' ' + s(v));
 }
 /* the conditional appearance of the form: settings XML in the last cell of the attribute list; a colour of the configuration is kept by its id */
+var FORM_APPEARANCE_RU = { TextColor: 'ЦветТекста', BackColor: 'ЦветФона', Font: 'Шрифт', Format: 'Формат', Text: 'Текст', MarkIncomplete: 'ОтметкаНезаполненного' };
 function formAppearanceLines(ctx) {
     var a = ctx.tree[3], x = Array.isArray(a) ? a[a.length - 1] : null;
     if (!x || typeof x !== 'object' || x.b64 === undefined) return null;
@@ -7422,7 +7674,9 @@ function formAppearanceLines(ctx) {
     return appearance.map(function (line) {
         if (/<dcsset:appearance>/.test(line)) inside = true;
         if (/<\/dcsset:appearance>/.test(line)) inside = false;
-        return inside ? line.replace('<dcscor:parameter>TextColor</dcscor:parameter>', '<dcscor:parameter>ЦветТекста</dcscor:parameter>') : line;
+        return inside ? line.replace(/<dcscor:parameter>(\w+)<\/dcscor:parameter>/, function (all, name) {
+            return Object.hasOwn(FORM_APPEARANCE_RU, name) ? '<dcscor:parameter>' + FORM_APPEARANCE_RU[name] + '</dcscor:parameter>' : all;
+        }) : line;
     });
 }
 function spreadsheetAttributeSettings(ctx, w, attribute, bag) {
@@ -7456,7 +7710,9 @@ function plannerAttributeSettings(ctx, w, attribute, bag) {
     try {
         if (!PX) throw new Error('не загружен web/v8-planner-xml.js');
         var names = ctx.opts.refName;
-        PX.plannerXml(bag[3], { depth: w.d, names: names }).forEach(function (line) { w.lines.push(line); });
+        var now = new Date();
+        var today = ctx.opts.platformExport && String(now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate());
+        PX.plannerXml(bag[3], { depth: w.d, names: names, today: today }).forEach(function (line) { w.lines.push(line); });
     } catch (err) { ctx.note(attribute[3].s + '.Settings: ' + err.message); }
     return true;
 }
@@ -7531,6 +7787,7 @@ function attributeColumnsXml(ctx, w, item, isList) {
     };
     /* a borrowed form leaves out a group of a table it cannot resolve, its columns too (Ремонты: ПриемкаТоваровНаХранение; пр: ИнвентаризацияНМА) */
     var groups = (item.added || []).slice().sort(compareAddedPaths).filter(function (g) {
+        if (!ctx.opts.preserveFormColumnGroups && g.path[0] === '1' && attributeHoldsScalar(ctx, item)) return false;
         var last = g.path[+g.path[0]];
         var table = dataPath(ctx, g.path);
         // A dynamic list can retain columns for a field removed from its saved field map.
@@ -7547,9 +7804,9 @@ function attributeColumnsXml(ctx, w, item, isList) {
                 // The fixed columns of a value list nested in a value tree cannot be extended.
                 if (isValueList({ rec: directColumn }) &&
                     (!g.cols.length || ctx.opts.ext === false && patternTypeNames(ctx, item.rec[5])?.[0] === 'v8:ValueTree')) return false;
-                if (!g.cols.length) {
+                if (!g.cols.length || ctx.opts.platformExport) {
                     var types = patternTypeNames(ctx, directColumn[5]);
-                    if (types?.length && types.every(function (type) { return /^xs:/.test(type || ''); })) return false;
+                    if (types && types.every(function (type) { return /^xs:/.test(type || '') || ctx.opts.platformExport && /^(?:cfg:\w+Ref\.|v8:ValueListType$)/.test(type || ''); })) return false;
                 }
             }
         }
@@ -7557,11 +7814,21 @@ function attributeColumnsXml(ctx, w, item, isList) {
             last && last[1] === '5bdad865-f2c5-434b-8041-ba4aad3b6687' &&
             item.addedScalars[JSON.stringify(g.path.slice(1, +g.path[0])) + '/' + last[0]] &&
             !(ctx.opts.preserveFormColumnGroups && table && !ctx.opts.detachShadowedColumns?.(g.record))) return false;
+        // Nothing is kept for a section reached through the reference of the object (УК: Объект.Ref.ВыданныеАвансы).
+        if (ctx.opts.platformExport && !g.cols.length && /\.Ref\.[^.]+$/.test(table || '')) return false;
         return !!table || !(adoptedForm || inBaseForm);
     });
     if (!item.cols.length && !groups.length) return;
     w.open('Columns');
     item.cols.forEach(columnXml);
+    // Two groups of one table are one: the first column of a number holds (УК: ХранилищеП0007000001.Таблица of a VAT report).
+    if (ctx.opts.platformExport) groups = groups.reduce(function (kept, g) {
+        var same = kept.findIndex(function (other) { return JSON.stringify(other.path) === JSON.stringify(g.path); });
+        if (same < 0) return kept.concat(g);
+        var own = kept[same].cols, ids = own.map(function (col) { return String(col[1]); });
+        kept[same] = Object.assign({}, kept[same], { cols: own.concat(g.cols.filter(function (col) { return ids.indexOf(String(col[1])) < 0; })) });
+        return kept;
+    }, []);
     groups.forEach(function (g) {
         // A group may still store columns for a table the form cannot name.
         var table = dataPath(ctx, g.path) || rawDataPath(ctx, g.path, true, true), at = ' table="' + escAttr(table || '') + '"';
@@ -7619,7 +7886,8 @@ function attributesXml(ctx, w) {
             if (!spreadsheetAttributeSettings(ctx, w, r, settings) && !plannerAttributeSettings(ctx, w, r, settings) &&
                 !flowchartAttributeSettings(ctx, w, r, settings) &&
                 !(Array.isArray(settings) && isStr(settings[2]) && settings[2].s === 'Chart' && Array.isArray(settings[3]) &&
-                    chartSettingsXml(settings[3][3], w, null, { names: ctx.opts.refName })) &&
+                    chartSettingsXml(settings[3][3], w, null, oldMode82(ctx) ?
+                        { names: ctx.opts.refName, compatibility: ctx.opts.compat, spreadsheetCompatibility: ctx.opts.compat } : { names: ctx.opts.refName })) &&
                 !ganttAttributeSettings(ctx, w, r, settings)) valueListSettingsXml(ctx, w, r, settings);
         }
         w.close('Attribute');
@@ -7748,14 +8016,17 @@ function functionalOptionsXml(ctx, w, cell) {
 var SHORTCUT_AT = { CheckBoxField: 37, InputField: 37, RadioButtonField: 37, LabelField: 37, TextDocumentField: 37, SpreadSheetDocumentField: 37, HTMLDocumentField: 37, PictureField: 37, CalendarField: 37, TrackBarField: 37, ProgressBarField: 37, ChartField: 37, UsualGroup: 18, Pages: 18, Page: 18, PictureDecoration: 16, LabelDecoration: 16,
     /* the form property oracle --complex, 8.3.27 and 8.5.4 */
     DendrogramField: 37, FormattedDocumentField: 37, GanttChartField: 37, GeographicalSchemaField: 37, GraphicalSchemaField: 37, PDFDocumentField: 37,
-    PeriodField: 37, PlannerField: 37, RepresentableDocumentField: 37, ButtonGroup: 18, CommandBar: 18, Popup: 18, ColumnGroup: 18, Button: 23 };
+    PeriodField: 37, PlannerField: 37, RepresentableDocumentField: 37, ExtendedTooltip: 16, ContextMenu: 18, AutoCommandBar: 18, ButtonGroup: 18, CommandBar: 18, Popup: 18, ColumnGroup: 18, Button: 23 };
 var SHORTCUT_KEYS = { Break: 3, BackSpace: 8, Tab: 9, Enter: 13, Pause: 19, Esc: 27, Space: 32, End: 35, Home: 36, Left: 37, Up: 38, Right: 39, Down: 40, Ins: 45, Del: 46, ',': 188, '-': 189, '.': 190, '`': 192 };
 var SHORTCUT_NAMES = {};
 Object.keys(SHORTCUT_KEYS).forEach(function (name) { SHORTCUT_NAMES[SHORTCUT_KEYS[name]] = name; });
 /* {0, key, modifiers}: a Windows key code; 4 Shift, 8 Ctrl, 16 Alt */
-function shortcutText(ctx, cell) {
-    if (!Array.isArray(cell) || !(+cell[1] > 0)) return null;
-    var k = +cell[1], m = +cell[2], name = SHORTCUT_NAMES[k] || (k >= 48 && k <= 57 || k >= 65 && k <= 90 ? String.fromCharCode(k)
+function shortcutText(ctx, cell, decoration) {
+    if (!Array.isArray(cell)) return null;
+    // a modifier alone is written without a key (a decoration with another bit writes an empty shortcut)
+    if (!(+cell[1] > 0)) return (+cell[2] & 8 ? 'Ctrl+' : '') + (+cell[2] & 16 ? 'Alt+' : '') + (+cell[2] & 4 ? 'Shift+' : '') || (decoration && +cell[2] > 0 ? '' : null);
+    // the codes 1 and 2 are written as Break too (ibcmd 8.5.4, cell oracle)
+    var k = +cell[1], m = +cell[2], name = SHORTCUT_NAMES[k < 3 ? 3 : k] || (k >= 48 && k <= 57 || k >= 65 && k <= 90 ? String.fromCharCode(k)
         : k >= 96 && k <= 105 ? 'Num ' + (k - 96) : k >= 106 && k <= 111 && k !== 108 ? 'Num ' + '*+ -./'[k - 106] : k >= 112 && k <= 123 ? 'F' + (k - 111) : null);
     if (!name) { ctx.note('Shortcut: клавиша ' + k); return null; }
     return (m & 8 ? 'Ctrl+' : '') + (m & 16 ? 'Alt+' : '') + (m & 4 ? 'Shift+' : '') + name;
@@ -7899,6 +8170,7 @@ var api = { formXml: formXml, choiceLink: choiceLink, eventPairs: eventPairs, is
         displayImportance: displayImportance, displayImportanceIndex: displayImportanceIndex, formAppearanceLines: formAppearanceLines, listSettingsXml: listSettingsXml, CI_GROUPS: CI_GROUPS, W: W, CONFIG_TABLE: CONFIG_TABLE, tableCommandsShown: tableCommandsShown, rolesXml: rolesXml, settingsTags: settingsTags, shadowedChoicePath: shadowedChoicePath, colorProps: colorProps, rootPrefixes: rootPrefixes,
         commandName: commandName, additionSourceSlot: additionSourceSlot, associatedTableAt: associatedTableAt, patternTypeNames: patternTypeNames, PLAIN_FORM_COMMANDS: PLAIN_FORM_COMMANDS } };
 api._.tableDataSources = tableDataSources;
+api._.plainPresentations = plainPresentations;
 api._.formCommandAliases = formCommandAliases;
 api._.directListQueryFields = directListQueryFields;
 api._.isComposerStructureTable = isComposerStructureTable;
